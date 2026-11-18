@@ -1,0 +1,25 @@
+# Environment
+.env
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Data (large files, datasets, user uploads)
+data/
+
+# Model weights
+*.pt
+*.pth
+*.onnx
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Virtual environment
+venv/
+.venv/

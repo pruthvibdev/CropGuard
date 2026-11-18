@@ -1,0 +1,9 @@
+fastapi
+uvicorn
+torch
+timm
+python-telegram-bot
+streamlit
+pytest
+python-dotenv
+requests
