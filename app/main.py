@@ -1,18 +1,47 @@
-"""
-CropGuard API — main entry point.
-Provides a FastAPI app with a /health endpoint for liveness checks.
-"""
-
+from contextlib import asynccontextmanager
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
-app = FastAPI(
-    title="CropGuard",
-    description="Early detection of crop diseases for Karnataka farmers",
-    version="0.1.0",
-)
+from app.config import get_settings
+from app.database import create_tables
+from app.routers import advice, diagnosis, health, weather
 
 
-@app.get("/health")
-def health_check():
-    """Return service health status. Used by monitoring and tests."""
-    return {"status": "ok"}
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Lifespan context manager for startup and shutdown events."""
+    create_tables()
+    yield
+
+
+def create_app() -> FastAPI:
+    """Create and configure the FastAPI application instance."""
+    settings = get_settings()
+
+    app = FastAPI(
+        title="CropGuard API",
+        description="AI-Powered Smart Farming Assistant for early crop disease detection",
+        version="0.1.0",
+        debug=settings.debug,
+        lifespan=lifespan,
+    )
+
+    # CORS configuration
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["*"],
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    # Register routers
+    app.include_router(health.router)
+    app.include_router(diagnosis.router)
+    app.include_router(weather.router)
+    app.include_router(advice.router)
+
+    return app
+
+
+app = create_app()

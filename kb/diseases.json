@@ -1,0 +1,20 @@
+[
+  {
+    "id": "blast",
+    "name": "Blast (Pyricularia grisea)",
+    "crop": "ragi",
+    "symptoms": "Spindle-shaped lesions with grey centres on leaves, neck rot, and finger blast.",
+    "treatment": "Spray Tricyclazole 75 WP @ 0.6 g/L or Carbendazim 50 WP @ 1 g/L.",
+    "prevention": "Use resistant varieties (e.g., GPU-28, ML-365). Avoid excess nitrogen fertilizer.",
+    "source": "ICAR - National Institute of Abiotic Stress Management / UAS Bangalore"
+  },
+  {
+    "id": "brown_spot",
+    "name": "Brown Spot (Bipolaris nodulosa)",
+    "crop": "ragi",
+    "symptoms": "Small brown oval spots on foliage and seeds.",
+    "treatment": "Spray Mancozeb 75 WP @ 2 g/L.",
+    "prevention": "Seed treatment with Thiram or Captan @ 2.5 g/kg.",
+    "source": "ICAR / UAS Bangalore"
+  }
+]
