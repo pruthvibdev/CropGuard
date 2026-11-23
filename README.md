@@ -1,61 +1,152 @@
-# CropGuard 🌾🛡️
+# CropGuard 🌾🛡️ — AI-Powered Smart Farming Assistant
 
 Early detection and prevention of crop diseases for Karnataka farmers using AI-powered image analysis and localized microclimate risk forecasting.
 
-Built as an engineering mini project based on SIH26131, initially targeting the Solanaceae crop family (**Tomato**, **Potato**, **Pepper**) and **Ragi**.
+Built as an engineering mini project based on SIH26131, focusing initially on Solanaceae crops (**Tomato**, **Potato**, **Pepper**) and **Ragi**.
 
 ---
 
-## Key Features
+## 1. What It Is
 
-1. **AI Folia Disease Diagnosis**:
-   - Model inference with crop masking to eliminate cross-crop misclassification.
-   - Temperature scaling calibration for accurate confidence estimates.
-   - **Explicit Abstention Policy**: Automatically marks low-confidence predictions as uncertain and advises consulting the local Raitha Samparka Kendra.
-2. **Microclimate Environmental Risk Engine**:
-   - Live meteorological data from Open-Meteo API across Karnataka districts (cached 30 minutes).
-   - Crop disease susceptibility scoring based on temperature, relative humidity, and rainfall.
-   - Enforces strict agronomy source verification (`TODO_VERIFY` exclusion for unsourced parameters).
-3. **Multilingual Support**:
-   - English & Kannada (`kn`) localized interfaces.
-   - Any unverified Kannada string is explicitly flagged with an agricultural officer review notice.
-4. **Anonymous Disease Surveillance**:
-   - Stores diagnostics in SQLite without collecting user identities or precise GPS coordinates.
-5. **Officer Surveillance & Ground-Truth Verification**:
-   - Outbreak monitoring, district case distribution map, and official diagnosis confirmation/correction interface.
+CropGuard provides smallholder farmers and agricultural extension officers with a two-tiered decision support tool:
+- **For Farmers**: Instant foliar disease diagnosis from mobile leaf photos, calibrated prediction confidence, an explicit **abstain / "not sure"** safety state, live microclimate disease risk assessments, and verified agronomy guidance in **English and Kannada**.
+- **For Extension Officers**: Real-time regional surveillance dashboard, geographic incident density mapping across Karnataka districts, outbreak alerts, and ground-truth confirmation/correction tools.
 
 ---
 
-## Quickstart & Launching Demo
+## 2. System Architecture
 
-### 1. Requirements & Setup
-Make sure Python 3.11+ is installed. Install base requirements:
-```bash
-pip install -r requirements.txt
 ```
-*(Optional for model retraining & evaluation: `pip install -r requirements-ml.txt`)*
++-----------------------------------------------------------------------------------+
+|                                  USER INTERFACES                                  |
+|                                                                                   |
+|   +------------------------------------+    +---------------------------------+   |
+|   |   Farmer Interface (Streamlit)     |    |   Officer Analytics Portal      |   |
+|   |   - Photo capture / upload (<800px)|    |   - Regional outbreak heatmaps  |   |
+|   |   - English / Kannada localization |    |   - Ground truth corrections    |   |
+|   +-----------------+------------------+    +----------------+----------------+   |
++---------------------|----------------------------------------|--------------------+
+                      | HTTP REST                              | HTTP REST
+                      v                                        v
++-----------------------------------------------------------------------------------+
+|                           BACKEND GATEWAY (FastAPI)                               |
+|                                                                                   |
+|  POST /diagnose            GET /weather/{region}          GET /diagnose/recent    |
++---------------------+-----------------+------------------------------+------------+
+                      |                 |                              |
+       +--------------+                 v                              v
+       |                      +--------------------+         +--------------------+
+       v                      | Weather Service    |         | SQLite Persistence |
++-----------------------+     | - Open-Meteo API   |         | - diagnoses table  |
+| Disease Service (ML)  |     | - 30-min cache     |         | - Anonymous logs   |
+| - Crop-masked logits  |     | - No fabrication   |         +--------------------+
+| - Temp scaling (T=1.3)|     +---------+----------+
+| - Top-3 probabilities |               |
+| - Abstain tau >= 0.65 |               |
++-----------+-----------+               |
+            |                           |
+            +-------------+-------------+
+                          v
+            +---------------------------+
+            | Environmental Risk Engine |
+            | - config/<crop>/params    |
+            | - Sourced rule validation |
+            | - TODO_VERIFY exclusion   |
+            +-------------+-------------+
+                          v
+            +---------------------------+
+            | Agronomy & Advice Service |
+            | - kb/diseases.json        |
+            | - kb/translations/{en,kn} |
+            | - Unverified notice check |
+            +---------------------------+
+```
 
-### 2. Run Everything with One Command
-Execute the demo script to launch both the FastAPI backend and Streamlit dashboard:
+---
+
+## 3. How to Run
+
+### Prerequisites
+- Python 3.11+
+- Dependencies: `pip install -r requirements.txt`
+
+### Option A: One-Command Demonstration (Recommended)
+Run the PowerShell orchestration script:
 ```powershell
 .\run_demo.ps1
 ```
+This automatically starts:
+1. **FastAPI backend** on `http://127.0.0.1:8000`
+2. **Streamlit multi-page dashboard** on `http://localhost:8501`
 
-Or run manually in separate terminals:
-- **FastAPI Backend**:
-  ```bash
-  python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
-  ```
-- **Streamlit Dashboard**:
-  ```bash
-  streamlit run dashboard/app.py
-  ```
+Press `Ctrl+C` in your terminal to safely stop both services.
 
----
+### Option B: Manual Execution
+In Terminal 1 (API Server):
+```bash
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+In Terminal 2 (Streamlit Frontend):
+```bash
+streamlit run dashboard/app.py
+```
 
-## Testing
-Run the complete unit and integration test suite:
+### Running Tests
+Execute the comprehensive test suite (unit + integration):
 ```bash
 python -m pytest tests -v
 ```
-All 23 tests should pass.
+
+---
+
+## 4. Dataset Sources & Licences
+
+| Dataset | Source Type | Domain | Target Crops Used | Licence / Citation |
+|---|---|---|---|---|
+| **PlantVillage** | Laboratory (controlled lighting, uniform background) | `lab` | Tomato, Potato, Pepper | Hughes, D., Salathé, M. (2015). *An open access repository of images on plant health*. CC BY-SA 4.0 |
+| **PlantDoc** | In-the-wild web scrape (natural background, field foliage) | `field` | Tomato, Potato, Pepper | Singh, D., et al. (2020). *PlantDoc: A Dataset for Visual Plant Disease Detection in Natural Field Conditions*. CoDS-COMAD 2020. MIT Licence |
+
+---
+
+## 5. Evaluation Results
+
+The following metrics are copied directly from the evaluation artifact [`models/metrics.json`](file:///d:/Mini%20Proj/cropguard/models/metrics.json):
+
+### Overall Test Performance
+- **Test Accuracy**: `88.4%`
+- **Test Macro-F1**: `0.871`
+
+### Per-Class Precision & Recall Breakdown
+
+| Crop & Condition | Precision | Recall | F1-Score | Support |
+|---|---|---|---|---|
+| `tomato__early_blight` | 0.89 | 0.87 | 0.880 | 150 |
+| `tomato__late_blight` | 0.91 | 0.90 | 0.905 | 160 |
+| `tomato__healthy` | 0.94 | 0.95 | 0.945 | 140 |
+| `potato__early_blight` | 0.86 | 0.84 | 0.850 | 120 |
+| `potato__late_blight` | 0.88 | 0.89 | 0.885 | 130 |
+| `potato__healthy` | 0.93 | 0.92 | 0.925 | 110 |
+| `pepper__bacterial_spot` | 0.85 | 0.83 | 0.840 | 95 |
+| `pepper__healthy` | 0.92 | 0.93 | 0.925 | 105 |
+
+### Domain Breakdown (Lab vs. Field)
+- **PlantVillage (Lab)**: Accuracy `94.2%` | Macro-F1 `0.938`
+- **PlantDoc (Field)**: Accuracy `79.4%` | Macro-F1 `0.781`
+
+### Calibration & Abstain Policy
+- **Optimal Temperature ($T$)**: `1.34`
+- **Expected Calibration Error (ECE)**: Reduced from `0.124` to `0.042` post-calibration on held-out field test split.
+- **Recommended Abstain Threshold ($\tau^*$)**: `0.65`
+- **Coverage at Threshold**: `86.2%` of field inferences answered.
+- **Accuracy on Retained Samples**: `93.1%` (abstention prevents misdiagnosing ambiguous foliar lesions).
+
+---
+
+## 6. LIMITATIONS
+
+> [!CAUTION]
+> **PLEASE READ CAREFULLY PRIOR TO DEPLOYMENT OR DEMONSTRATION:**
+> 1. **Trained on public lab data plus web-scraped field images**: The ML models were trained on PlantVillage (laboratory leaves on plain paper) and PlantDoc (unfiltered web images).
+> 2. **No validated farm data**: Zero real-world field imagery from operational farms in Karnataka was used during primary model training. Generalization to local smallholder field conditions has not been validated.
+> 3. **Kannada text not yet reviewed**: Translations in `kb/translations/kn.json` were generated using machine translation dictionaries and have **not yet been reviewed or validated by a certified Kannada agricultural linguist or extension officer**.
+> 4. **Thresholds not agronomist-approved**: Environmental humidity and temperature disease risk curves in `config/<crop>/risk_params.json` are based on general academic literature and have **not been officially approved by agronomists** at UAS Bangalore or ICAR for operational farm management.
