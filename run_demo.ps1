@@ -16,7 +16,7 @@ Write-Host "`n[2/2] Launching CropGuard Streamlit Dashboard on http://localhost:
 Write-Host "Press Ctrl+C in this terminal when finished to exit.`n" -ForegroundColor Yellow
 
 try {
-    streamlit run dashboard/app.py
+    python -m streamlit run dashboard/app.py
 }
 finally {
     Write-Host "`nStopping background API server (PID: $($apiProcess.Id))..." -ForegroundColor Red
