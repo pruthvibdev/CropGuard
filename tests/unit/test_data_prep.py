@@ -8,7 +8,12 @@ from pathlib import Path
 import pytest
 import pandas as pd
 
-from ml.data_prep import assign_splits, cluster_near_duplicates, load_domain_mapping
+from ml.data_prep import (
+    assign_splits,
+    filter_and_cluster_perceptual,
+    load_domain_mapping,
+    verify_per_class_coverage,
+)
 
 
 @pytest.mark.unit
@@ -99,3 +104,45 @@ def test_near_duplicate_cluster_isolation():
     for cluster_id, group in df.groupby("cluster_id"):
         splits_for_cluster = set(group["split"])
         assert len(splits_for_cluster) == 1, f"Cluster {cluster_id} was split across: {splits_for_cluster}"
+
+
+@pytest.mark.unit
+def test_filter_cross_domain_near_duplicates():
+    """Verify that field images near-duplicate to ANY lab image are discarded."""
+    # Hash of 64 zeros
+    h_lab = "0000000000000000"
+    # Distance 1 from h_lab
+    h_field_near = "0000000000000001"
+    # Distance > 4 from h_lab (5 bits set)
+    h_field_far = "000000000000001f"
+
+    records = [
+        {"path": "lab_1.jpg", "domain": "lab", "phash": h_lab, "plot_id": "l1"},
+        {"path": "field_near.jpg", "domain": "field", "phash": h_field_near, "plot_id": "f1"},
+        {"path": "field_far.jpg", "domain": "field", "phash": h_field_far, "plot_id": "f2"},
+    ]
+
+    filtered, dropped, clusters = filter_and_cluster_perceptual(records, max_hamming_distance=4)
+    assert dropped == 1
+    paths = [r["path"] for r in filtered]
+    assert "field_near.jpg" not in paths
+    assert "field_far.jpg" in paths
+    assert "lab_1.jpg" in paths
+
+
+@pytest.mark.unit
+def test_verify_per_class_coverage_warning():
+    """Verify that verify_per_class_coverage detects and warns on missing val/test samples."""
+    df = pd.DataFrame([
+        {"crop": "tomato", "disease": "early_blight", "split": "train"},
+        {"crop": "tomato", "disease": "early_blight", "split": "val"},
+        # missing test for tomato__early_blight!
+        {"crop": "potato", "disease": "late_blight", "split": "train"},
+        {"crop": "potato", "disease": "late_blight", "split": "val"},
+        {"crop": "potato", "disease": "late_blight", "split": "test"},
+    ])
+
+    warnings = verify_per_class_coverage(df)
+    assert len(warnings) == 1
+    assert "tomato__early_blight" in warnings[0]
+

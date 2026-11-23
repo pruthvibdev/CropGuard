@@ -6,11 +6,13 @@ from fastapi import APIRouter, Depends, File, Form, UploadFile
 from sqlalchemy.orm import Session
 
 from app.database import get_db
+from app.models.diagnosis import DiagnosisRecord
 from app.schemas.diagnosis import DiagnosisResponse
 from app.services.advice_service import get_advice
 from app.services.disease_service import predict_disease
-from app.services.pest_service import identify_pest
 from app.services.translate_service import translate
+from app.services.weather_service import get_weather
+from risk.scorer import calculate_risk_score, get_risk_level
 
 router = APIRouter(prefix="/diagnose", tags=["Diagnosis"])
 
@@ -18,39 +20,82 @@ router = APIRouter(prefix="/diagnose", tags=["Diagnosis"])
 @router.post("", response_model=DiagnosisResponse)
 async def diagnose_leaf(
     image: UploadFile = File(..., description="Leaf image file"),
-    crop: str = Form(default="ragi"),
+    crop: str = Form(default="tomato"),
     language: str = Form(default="en"),
     region: str | None = Form(default=None),
     db: Session = Depends(get_db),
 ):
     """
     Upload a leaf photo to diagnose disease or pest issues.
-    Returns prediction, risk score, and management advice.
+    Stores record anonymously in SQLite (crop, disease, confidence, district, uncertain flag, timestamp).
     """
     image_bytes = await image.read()
     diagnosis_result = predict_disease(image_bytes, crop=crop)
 
-    # If disease detected, check for pest or advice
-    if not diagnosis_result.is_healthy and diagnosis_result.disease_name:
+    # 1. Fetch weather context if region is provided (gracefully fallback if weather API fails)
+    humidity = 65.0
+    temperature = 26.0
+    if region:
+        try:
+            w_res = get_weather(region)
+            humidity = w_res.humidity_percent
+            temperature = w_res.temperature_c
+        except Exception:
+            pass  # Keep standard defaults for risk calculation if weather unavailable
+
+    # 2. Compute risk score with source validation
+    risk_score, unverified_notes = calculate_risk_score(
+        disease_confidence=diagnosis_result.confidence,
+        humidity=humidity,
+        temperature=temperature,
+        is_healthy=diagnosis_result.is_healthy,
+        crop=crop,
+        disease_name=diagnosis_result.disease_name,
+    )
+    risk_lvl = get_risk_level(risk_score)
+
+    # 3. Formulate treatment or uncertain guidance
+    if diagnosis_result.is_uncertain:
+        if language == "kn":
+            advice_text = "ರೋಗವನ್ನು ನಿಖರವಾಗಿ ಗುರುತಿಸಲು ಸಾಧ್ಯವಾಗಿಲ್ಲ (ಕಡಿಮೆ ವಿಶ್ವಾಸಾರ್ಹತೆ). ದಯವಿಟ್ಟು ನಿಮ್ಮ ಸಮೀಪದ ರೈತ ಸಂಪರ್ಕ ಕೇಂದ್ರವನ್ನು ಸಂಪರ್ಕಿಸಿ."
+        else:
+            advice_text = "Prediction confidence is below safety threshold. Please consult your local Raitha Samparka Kendra."
+    elif diagnosis_result.is_healthy:
+        if language == "kn":
+            advice_text = "ನಿಮ್ಮ ಬೆಳೆ ಆರೋಗ್ಯಕರವಾಗಿದೆ! ಸಾಮಾನ್ಯ ಆರೈಕೆಯನ್ನು ಮುಂದುವರಿಸಿ."
+        else:
+            advice_text = "Crop appears healthy. Continue regular field monitoring."
+    else:
         advice_res = get_advice(
-            disease_name=diagnosis_result.disease_name,
+            disease_name=diagnosis_result.disease_name or "",
             crop=crop,
             language=language,
         )
         advice_text = advice_res.treatment
-        risk_score = 75.0
-        risk_level = "high"
-    else:
-        advice_text = "Crop appears healthy. Continue regular monitoring."
-        risk_score = 10.0
-        risk_level = "low"
 
-    advice_text = translate(advice_text, target_language=language)
+    # 4. Anonymously persist in SQLite database (NO user identity, NO GPS)
+    district_clean = region.strip() if region else None
+    record = DiagnosisRecord(
+        image_path=f"uploads/{image.filename or 'leaf.jpg'}",
+        crop=crop,
+        disease_name=diagnosis_result.disease_name or ("healthy" if diagnosis_result.is_healthy else "unknown"),
+        confidence=diagnosis_result.confidence,
+        is_healthy=diagnosis_result.is_healthy,
+        is_uncertain=diagnosis_result.is_uncertain,
+        risk_score=risk_score,
+        risk_level=risk_lvl,
+        advice_text=advice_text,
+        language=language,
+        region=district_clean,
+    )
+    db.add(record)
+    db.commit()
 
     return DiagnosisResponse(
         diagnosis=diagnosis_result,
         risk_score=risk_score,
-        risk_level=risk_level,
+        risk_level=risk_lvl,
         advice=advice_text,
         language=language,
+        unverified_notes=unverified_notes,
     )

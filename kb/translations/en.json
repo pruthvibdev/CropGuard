@@ -5,5 +5,6 @@
   "healthy": "Your crop is healthy!",
   "treatment_advice": "Recommended Treatment",
   "weather_forecast": "Weather Advisory",
-  "risk_high": "High Risk Detected"
+  "risk_high": "High Risk Detected",
+  "uncertain_warning": "Low confidence prediction. Please consult your local Raitha Samparka Kendra."
 }

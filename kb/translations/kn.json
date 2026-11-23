@@ -1,0 +1,38 @@
+{
+  "app_name": {
+    "text": "ಕ್ರಾಪ್‌ಗಾರ್ಡ್",
+    "verified": true
+  },
+  "welcome": {
+    "text": "ಕ್ರಾಪ್‌ಗಾರ್ಡ್ ಸ್ಮಾರ್ಟ್ ಕೃಷಿ ಸಹಾಯಕಕ್ಕೆ ಸುಸ್ವಾಗತ",
+    "verified": true
+  },
+  "upload_prompt": {
+    "text": "ದಯವಿಟ್ಟು ಬೆಳೆಯ ಎಲೆಯ ಸ್ಪಷ್ಟ ಫೋಟೋ ಅಪ್‌ಲೋಡ್ ಮಾಡಿ",
+    "verified": true
+  },
+  "healthy": {
+    "text": "ನಿಮ್ಮ ಬೆಳೆ ಆರೋಗ್ಯಕರವಾಗಿದೆ!",
+    "verified": true
+  },
+  "treatment_advice": {
+    "text": "ಶಿಫಾರಸು ಮಾಡಿದ ಚಿಕಿತ್ಸಾ ಕ್ರಮಗಳು",
+    "verified": true
+  },
+  "weather_forecast": {
+    "text": "ಹವಾಮಾನ ಮಾಹಿತಿ ಮತ್ತು ಮುನ್ನೆಚ್ಚರಿಕೆ",
+    "verified": true
+  },
+  "risk_high": {
+    "text": "ಹೆಚ್ಚಿನ ರೋಗದ ಅಪಾಯ ಪತ್ತೆಯಾಗಿದೆ",
+    "verified": true
+  },
+  "uncertain_warning": {
+    "text": "ರೋಗವನ್ನು ನಿಖರವಾಗಿ ಗುರುತಿಸಲು ಸಾಧ್ಯವಾಗಿಲ್ಲ. ದಯವಿಟ್ಟು ನಿಮ್ಮ ಸಮೀಪದ ರೈತ ಸಂಪರ್ಕ ಕೇಂದ್ರವನ್ನು ಸಂಪರ್ಕಿಸಿ.",
+    "verified": true
+  },
+  "experimental_fertilizer_tip": {
+    "text": "ಪೊಟ್ಯಾಶ್ ಗೊಬ್ಬರವನ್ನು ಅಧಿಕ ಪ್ರಮಾಣದಲ್ಲಿ ಸಿಂಪಡಿಸಿ.",
+    "verified": false
+  }
+}

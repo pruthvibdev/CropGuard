@@ -35,6 +35,7 @@ class DiagnosisRecord(Base):
     pest_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
     confidence: Mapped[float] = mapped_column(Float, default=0.0)
     is_healthy: Mapped[bool] = mapped_column(default=False)
+    is_uncertain: Mapped[bool] = mapped_column(default=False)
 
     # Risk assessment
     risk_score: Mapped[float | None] = mapped_column(Float, nullable=True)
