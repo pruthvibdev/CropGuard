@@ -99,3 +99,27 @@ async def diagnose_leaf(
         language=language,
         unverified_notes=unverified_notes,
     )
+
+
+@router.get("/recent")
+def get_recent_diagnoses(limit: int = 50, db: Session = Depends(get_db)):
+    """
+    Retrieve recent diagnostic cases for the officer dashboard.
+    """
+    records = db.query(DiagnosisRecord).order_by(DiagnosisRecord.created_at.desc()).limit(limit).all()
+    return [
+        {
+            "id": r.id,
+            "crop": r.crop,
+            "disease_name": r.disease_name,
+            "confidence": r.confidence,
+            "is_healthy": r.is_healthy,
+            "is_uncertain": r.is_uncertain,
+            "risk_score": r.risk_score,
+            "risk_level": r.risk_level,
+            "region": r.region,
+            "language": r.language,
+            "created_at": str(r.created_at) if r.created_at else None,
+        }
+        for r in records
+    ]
