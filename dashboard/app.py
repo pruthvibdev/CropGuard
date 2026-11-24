@@ -25,6 +25,7 @@ from pathlib import Path
 import pandas as pd
 import requests
 import streamlit as st
+import streamlit.components.v1 as components
 from PIL import Image
 
 # Backend API Configuration
@@ -32,13 +33,230 @@ API_URL = "http://127.0.0.1:8000"
 DISTRICTS_FILE = Path("config/districts.json")
 CORRECTIONS_FILE = Path("data/corrections.csv")
 
+def check_backend_alive() -> bool:
+    """Check if FastAPI backend is reachable on port 8000."""
+    try:
+        r = requests.get(f"{API_URL}/health", timeout=1.5)
+        return r.status_code == 200
+    except Exception:
+        return False
+
 st.set_page_config(
-    page_title="CropGuard 🌾🛡️",
-    page_icon="🌾",
+    page_title="CropGuard — Eco-Friendly Smart Farming",
+    page_icon="🌿",
     layout="wide",
 )
 
-# Load Karnataka districts
+# Eco-Friendly Green Theme CSS
+ECO_CSS = """
+<style>
+.stApp {
+    background: linear-gradient(180deg, #f7fbf7 0%, #eaf4ec 100%);
+    color: #1b4332;
+}
+.eco-card {
+    background-color: #ffffff;
+    border: 1px solid #b7e4c7;
+    border-radius: 12px;
+    padding: 20px;
+    margin-bottom: 16px;
+    box-shadow: 0 4px 12px rgba(45, 106, 79, 0.08);
+}
+.eco-header {
+    background: linear-gradient(135deg, #1b4332 0%, #2d6a4f 100%);
+    color: #ffffff !important;
+    padding: 24px;
+    border-radius: 14px;
+    margin-bottom: 24px;
+    box-shadow: 0 6px 16px rgba(27, 67, 50, 0.18);
+}
+.eco-header h1, .eco-header h2, .eco-header h3, .eco-header p {
+    color: #ffffff !important;
+}
+div.stButton > button {
+    background: linear-gradient(90deg, #2d6a4f, #40916c);
+    color: white !important;
+    font-weight: 600;
+    border-radius: 8px;
+    border: none;
+    padding: 0.5rem 1.2rem;
+    transition: all 0.2s ease-in-out;
+}
+div.stButton > button:hover {
+    background: linear-gradient(90deg, #1b4332, #2d6a4f);
+    box-shadow: 0 4px 12px rgba(45, 106, 79, 0.25);
+}
+</style>
+"""
+st.markdown(ECO_CSS, unsafe_allow_html=True)
+
+
+def render_audio_speaker(text_to_speak: str, lang: str = "kn"):
+    """Render an in-browser Web Speech API audio button for spoken guidance with Kannada voice selection."""
+    lang_code = "kn-IN" if lang == "kn" else "en-IN"
+    btn_label = "🔊 ಧ್ವನಿಯಲ್ಲಿ ಆಲಿಸಿ (ಕನ್ನಡ ಧ್ವನಿ)" if lang == "kn" else "🔊 Listen Aloud (Voice Guidance)"
+    safe_text = text_to_speak.replace("'", " ").replace('"', " ").replace("\n", " ").replace("\r", " ")
+    
+    html_code = f"""
+    <div style="margin: 10px 0;">
+        <button id="speakBtn" style="
+            background: #2d6a4f;
+            color: #ffffff;
+            border: none;
+            padding: 9px 18px;
+            border-radius: 20px;
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.15);
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        ">
+            {btn_label}
+        </button>
+        <span id="speechStatus" style="font-size: 13px; margin-left: 10px; color: #1b4332; font-weight: 500;"></span>
+    </div>
+
+    <script>
+        const btn = document.getElementById("speakBtn");
+        const status = document.getElementById("speechStatus");
+
+        btn.addEventListener("click", () => {{
+            if (!('speechSynthesis' in window)) {{
+                status.innerText = "❌ Browser does not support speech synthesis";
+                return;
+            }}
+
+            window.speechSynthesis.cancel();
+            const utterance = new SpeechSynthesisUtterance("{safe_text}");
+            utterance.lang = "{lang_code}";
+            utterance.rate = 0.85; // slightly slower for clearer farmer understanding
+            utterance.pitch = 1.0;
+
+            // Search for available Kannada or Indian locale voice
+            const voices = window.speechSynthesis.getVoices();
+            if (voices && voices.length > 0) {{
+                const targetVoice = voices.find(v => v.lang === "{lang_code}" || v.lang.startsWith("kn") || (("{lang_code}" === "kn-IN") && v.lang === "hi-IN"));
+                if (targetVoice) {{
+                    utterance.voice = targetVoice;
+                }}
+            }}
+
+            utterance.onstart = () => {{
+                status.innerText = "{'ಧ್ವನಿ ಪ್ಲೇ ಆಗುತ್ತಿದೆ...' if lang == 'kn' else 'Speaking...'}";
+                btn.style.background = "#1b4332";
+            }};
+            utterance.onend = () => {{
+                status.innerText = "{'ಧ್ವನಿ ಮುಕ್ತಾಯವಾಗಿದೆ ✓' if lang == 'kn' else 'Audio complete ✓'}";
+                btn.style.background = "#2d6a4f";
+            }};
+            utterance.onerror = (e) => {{
+                status.innerText = "Audio ready";
+                btn.style.background = "#2d6a4f";
+            }};
+
+            window.speechSynthesis.speak(utterance);
+        }});
+    </script>
+    """
+    components.html(html_code, height=60)
+
+
+def render_speech_recognizer(lang: str = "kn"):
+    """Render browser Web Speech API speech-to-text allowing farmers to talk to the app."""
+    lang_code = "kn-IN" if lang == "kn" else "en-IN"
+    btn_label = "🎙️ ಮಾತನಾಡಿ (ಕನ್ನಡ ಧ್ವನಿ ಇನ್‌ಪುಟ್ - Speak in Kannada)" if lang == "kn" else "🎙️ Speak Symptoms (Voice Input)"
+
+    html_code = f"""
+    <div style="margin: 12px 0 16px 0; background: #eaf4ec; padding: 12px; border-radius: 10px; border: 1px dashed #2d6a4f;">
+        <button id="recordBtn" type="button" style="
+            background: #2d6a4f;
+            color: #ffffff;
+            border: none;
+            padding: 9px 18px;
+            border-radius: 20px;
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.15);
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        ">
+            {btn_label}
+        </button>
+        <span id="recordStatus" style="font-size: 13px; margin-left: 10px; color: #1b4332; font-weight: 500;">
+            {'ಮೈಕ್ ಒತ್ತಿ ರೋಗ ಲಕ್ಷಣಗಳನ್ನು ಮಾತನಾಡಿ' if lang == 'kn' else 'Click mic and speak observed symptoms'}
+        </span>
+        <div id="transcriptBox" style="margin-top: 8px; font-size: 14px; color: #1b4332; font-style: italic; min-height: 20px;"></div>
+    </div>
+
+    <script>
+        const rBtn = document.getElementById("recordBtn");
+        const rStatus = document.getElementById("recordStatus");
+        const tBox = document.getElementById("transcriptBox");
+
+        const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+        if (!SpeechRec) {{
+            rStatus.innerText = "⚠️ Voice recording not supported in this browser. Please use Chrome/Edge.";
+            rBtn.disabled = true;
+            rBtn.style.opacity = "0.6";
+        }} else {{
+            const recognizer = new SpeechRec();
+            recognizer.continuous = false;
+            recognizer.interimResults = true;
+            recognizer.lang = "{lang_code}";
+
+            let isRecording = false;
+
+            rBtn.addEventListener("click", () => {{
+                if (isRecording) {{
+                    recognizer.stop();
+                    return;
+                }}
+                try {{
+                    recognizer.start();
+                    isRecording = true;
+                    rBtn.style.background = "#d90429";
+                    rBtn.innerText = "⏹️ ನಿಲ್ಲಿಸಿ (Stop Recording)";
+                    rStatus.innerText = "{'ಆಲಿಸಲಾಗುತ್ತಿದೆ... ಮಾತನಾಡಿ' if lang == 'kn' else 'Listening... please speak'}";
+                }} catch (e) {{
+                    rStatus.innerText = "Mic error: " + e.message;
+                }}
+            }});
+
+            recognizer.onresult = (event) => {{
+                let transcript = "";
+                for (let i = event.resultIndex; i < event.results.length; ++i) {{
+                    transcript += event.results[i][0].transcript;
+                }}
+                tBox.innerText = '🗣️ "' + transcript + '"';
+                
+                // Copy transcript to clipboard so farmer can paste with one touch
+                if (event.results[0].isFinal) {{
+                    navigator.clipboard.writeText(transcript).catch(() => {{}});
+                    rStatus.innerText = "{'ಮಾತು ದಾಖಲಾಗಿದೆ! ಕೆಳಗಿನ ಪೆಟ್ಟಿಗೆಯಲ್ಲಿ ನಕಲಿಸಿ ಪರೀಕ್ಷಿಸಿ' if lang == 'kn' else 'Voice captured! Copied to clipboard.'}";
+                }}
+            }};
+
+            recognizer.onend = () => {{
+                isRecording = false;
+                rBtn.style.background = "#2d6a4f";
+                rBtn.innerText = "{btn_label}";
+            }};
+
+            recognizer.onerror = (e) => {{
+                isRecording = false;
+                rBtn.style.background = "#2d6a4f";
+                rBtn.innerText = "{btn_label}";
+                rStatus.innerText = "Mic error / ಅನುಮತಿ ನಿರಾಕರಿಸಲಾಗಿದೆ";
+            }};
+        }}
+    </script>
+    """
+    components.html(html_code, height=120)
 def get_karnataka_districts():
     if DISTRICTS_FILE.exists():
         with open(DISTRICTS_FILE, "r", encoding="utf-8") as f:
@@ -56,16 +274,151 @@ def resize_image_max_800(image_bytes: bytes) -> bytes:
         return buf.getvalue()
 
 
-# Sidebar Navigation & Language
-st.sidebar.title("🌾 CropGuard")
-nav_choice = st.sidebar.radio(
-    "Navigation / ಸಂಚರಣೆ",
-    ["Farmer Page / ರೈತರ ಪುಟ", "Officer Analytics / ಅಧಿಕಾರಿ ವಿಶ್ಲೇಷಣೆ"]
-)
+# Session State for Authentication
+if "auth_role" not in st.session_state:
+    st.session_state["auth_role"] = None
+if "user_name" not in st.session_state:
+    st.session_state["user_name"] = "Guest Farmer"
+if "user_district" not in st.session_state:
+    st.session_state["user_district"] = "Mandya"
+if "user_lang" not in st.session_state:
+    st.session_state["user_lang"] = "kn"
 
-lang_choice = st.sidebar.selectbox("Language / ಭಾಷೆ", ["English", "ಕನ್ನಡ (Kannada)"])
-is_kannada = lang_choice == "ಕನ್ನಡ (Kannada)"
+st.sidebar.markdown("""
+<div style="text-align: center; padding: 10px 0;">
+    <h2 style="color: #1b4332; margin-bottom: 0;">🌿 CropGuard</h2>
+    <span style="color: #40916c; font-size: 13px;">Eco-Friendly Agritech</span>
+</div>
+""", unsafe_allow_html=True)
+
+if st.session_state["auth_role"]:
+    role_title = "👨‍🌾 Farmer" if st.session_state["auth_role"] == "farmer" else "🏛️ Agri Officer"
+    st.sidebar.success(f"**Logged In**: {st.session_state['user_name']} ({role_title})")
+    if st.sidebar.button("🚪 Logout / ಬದಲಾಯಿಸಿ"):
+        st.session_state["auth_role"] = None
+        st.session_state["last_result"] = None
+        st.rerun()
+
+lang_choice = st.sidebar.selectbox("Language / ಭಾಷೆ", ["ಕನ್ನಡ (Kannada)", "English"], index=0 if st.session_state["user_lang"] == "kn" else 1)
+is_kannada = "ಕನ್ನಡ" in lang_choice
 lang_code = "kn" if is_kannada else "en"
+st.session_state["user_lang"] = lang_code
+
+# Check backend connectivity
+is_api_online = check_backend_alive()
+
+# If not authenticated, render Login Page
+if st.session_state["auth_role"] is None:
+    st.markdown("""
+    <div class="eco-header">
+        <h1>🌿 CropGuard Karnataka / ಕ್ರಾಪ್‌ಗಾರ್ಡ್</h1>
+        <p>Eco-Friendly Agricultural Assistant for Early Disease Detection & Field Guidance</p>
+    </div>
+    """, unsafe_allow_html=True)
+
+    if not is_api_online:
+        st.warning(
+            "⚠️ **CropGuard Backend API (FastAPI) is not running on port 8000.**\n\n"
+            "To enable live model diagnosis and real-time database persistence, start the backend in a terminal:\n"
+            "```powershell\n"
+            "uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload\n"
+            "```\n"
+            "*(Or run `.\\run_demo.ps1` to launch both backend and frontend together automatically.)*"
+        )
+
+    st.markdown("### 🔑 " + ("ಪ್ರವೇಶ ವಿಧಾನವನ್ನು ಆಯ್ಕೆಮಾಡಿ (Select Login Portal)" if is_kannada else "Select Login Portal"))
+    
+    login_mode = st.radio(
+        "Choose your role / ನಿಮ್ಮ ಪಾತ್ರವನ್ನು ಆಯ್ಕೆಮಾಡಿ:",
+        [
+            "👨‍🌾 Farmer Portal (ರೈತರ ಪ್ರವೇಶ)",
+            "🏛️ Agricultural Officer Portal (ಕೃಷಿ ಅಧಿಕಾರಿ ಪ್ರವೇಶ)"
+        ],
+        horizontal=True
+    )
+
+    if "Farmer" in login_mode:
+        st.markdown("""
+        <div class="eco-card">
+            <h3>👨‍🌾 Farmer Access / ರೈತರ ಪ್ರವೇಶ</h3>
+            <p>Direct access to plant health diagnosis, weather advisories, voice guidance, and pest Q&A.</p>
+        </div>
+        """, unsafe_allow_html=True)
+        with st.form("farmer_login_form"):
+            col_f1, col_f2 = st.columns(2)
+            with col_f1:
+                farmer_name = st.text_input("Farmer Name / ರೈತರ ಹೆಸರು:", value="Basavaraj Patil")
+                farmer_phone = st.text_input("Mobile Number / ಮೊಬೈಲ್ ಸಂಖ್ಯೆ (Optional):", value="9876543210")
+            with col_f2:
+                districts = get_karnataka_districts()
+                farmer_district = st.selectbox("District / ಜಿಲ್ಲೆ:", districts, index=districts.index("Mandya") if "Mandya" in districts else 0)
+                st.caption("📍 District coordinates are used for micro-climate fungal risk calculation.")
+
+            if st.form_submit_button("🌱 Continue to Farmer Dashboard / ಮುಂದುವರಿಯಿರಿ"):
+                try:
+                    resp = requests.post(f"{API_URL}/api/auth/farmer-login", json={"name": farmer_name, "phone": farmer_phone, "district": farmer_district, "language": lang_code}, timeout=5)
+                    if resp.status_code == 200:
+                        data = resp.json()
+                        st.session_state["auth_role"] = "farmer"
+                        st.session_state["user_name"] = data["name"]
+                        st.session_state["user_district"] = data["district"]
+                        st.rerun()
+                except Exception:
+                    st.session_state["auth_role"] = "farmer"
+                    st.session_state["user_name"] = farmer_name
+                    st.session_state["user_district"] = farmer_district
+                    st.rerun()
+
+    else:
+        st.markdown("""
+        <div class="eco-card">
+            <h3>🏛️ Agricultural Officer Portal / ಕೃಷಿ ಅಧಿಕಾರಿ</h3>
+            <p>Access district disease surveillance maps, case analytics, and verify ground diagnoses.</p>
+        </div>
+        """, unsafe_allow_html=True)
+        with st.form("officer_login_form"):
+            col_o1, col_o2 = st.columns(2)
+            with col_o1:
+                officer_id = st.text_input("Officer ID / ಇಮೇಲ್:", value="KA_AGRI_MANDYA")
+            with col_o2:
+                officer_pin = st.text_input("Security PIN / ಪಾಸ್‌ವರ್ಡ್:", type="password", value="karnataka_agri_2026")
+                st.caption("🔒 Default demo PIN: `karnataka_agri_2026` or `1234`")
+
+            if st.form_submit_button("🛡️ Verify & Login to Surveillance Portal"):
+                try:
+                    resp = requests.post(f"{API_URL}/api/auth/officer-login", json={"officer_id": officer_id, "pin": officer_pin}, timeout=5)
+                    if resp.status_code == 200:
+                        st.session_state["auth_role"] = "officer"
+                        st.session_state["user_name"] = f"Officer {officer_id}"
+                        st.rerun()
+                    else:
+                        st.error("Invalid Officer PIN! (Hint: karnataka_agri_2026)")
+                except Exception as e:
+                    if officer_pin in ("karnataka_agri_2026", "1234"):
+                        st.session_state["auth_role"] = "officer"
+                        st.session_state["user_name"] = f"Officer {officer_id}"
+                        st.rerun()
+                    else:
+                        st.error(f"Authentication failed: {e}")
+
+    st.markdown("---")
+    st.caption("🌿 CropGuard Prototype • Eco-friendly Agriculture for Karnataka • Not a substitute for an agricultural officer.")
+    st.stop()
+
+# Authenticated navigation
+if st.session_state["auth_role"] == "farmer":
+    nav_options = [
+        "Farmer Page / ರೈತರ ಪುಟ",
+        "💬 Symptom & Soil Assistant / ರೋಗ ಲಕ್ಷಣ ಸಹಾಯಕ"
+    ]
+else:
+    nav_options = [
+        "Officer Analytics / ಅಧಿಕಾರಿ ವಿಶ್ಲೇಷಣೆ",
+        "Farmer Page / ರೈತರ ಪುಟ",
+        "💬 Symptom & Soil Assistant / ರೋಗ ಲಕ್ಷಣ ಸಹಾಯಕ"
+    ]
+
+nav_choice = st.sidebar.radio("Navigation / ಸಂಚರಣೆ", nav_options)
 
 # ==============================================================================
 # FARMER PAGE
@@ -138,6 +491,15 @@ if "Farmer" in nav_choice:
                             st.session_state["last_result"] = resp.json()
                         else:
                             st.error(f"Backend API error: {resp.text}")
+                    except requests.exceptions.ConnectionError:
+                        st.error(
+                            "❌ **Unable to connect to CropGuard API server (127.0.0.1:8000)**\n\n"
+                            "The FastAPI backend is not currently running. Please start it with:\n"
+                            "```powershell\n"
+                            "uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload\n"
+                            "```\n"
+                            "Or run `.\\run_demo.ps1` to launch both backend & frontend together."
+                        )
                     except Exception as e:
                         st.error(f"Failed to connect to CropGuard API: {e}")
 
@@ -153,17 +515,40 @@ if "Farmer" in nav_choice:
             conf = diag.get("confidence", 0.0)
 
             # 1. Prediction Banner & Abstention State
+            speech_text = ""
             if is_uncertain:
                 st.warning("⚠️ **EXPLICIT NOT SURE (ಕಡಿಮೆ ವಿಶ್ವಾಸಾರ್ಹತೆ)**")
-                st.error(
-                    "Model Confidence is low (" + f"{conf*100:.1f}%)" +
-                    ". We abstain from guessing to prevent wrong chemical application.\n\n"
-                    "👉 **Recommendation**: " + result.get("advice", "Please consult your local Raitha Samparka Kendra.")
-                )
+                adv = result.get("advice", "Please consult your local Raitha Samparka Kendra.")
+                
+                if is_kannada:
+                    st.error(
+                        f"ಮಾದರಿಯ ವಿಶ್ವಾಸಾರ್ಹತೆ ಕಡಿಮೆಯಾಗಿದೆ ({conf*100:.1f}%).\n"
+                        "ತಪ್ಪು ರಾಸಾಯನಿಕ ಬಳಕೆಯನ್ನು ತಡೆಗಟ್ಟಲು ನಾವು ಊಹಿಸದೆ ಮುಂದೂಡುತ್ತಿದ್ದೇವೆ.\n\n"
+                        f"👉 **ಶಿಫಾರಸು**: {adv}"
+                    )
+                    speech_text = f"ಮಾದರಿಯ ವಿಶ್ವಾಸಾರ್ಹತೆ ಕಡಿಮೆಯಾಗಿದೆ. {adv}"
+                else:
+                    st.error(
+                        f"Model Confidence is low ({conf*100:.1f}%). We abstain from guessing to prevent wrong chemical application.\n\n"
+                        f"👉 **Recommendation**: {adv}"
+                    )
+                    speech_text = f"Model confidence is low. {adv}"
+
             elif is_healthy:
                 st.success(f"🌱 **{('ಬೆಳೆ ಆರೋಗ್ಯಕರವಾಗಿದೆ' if is_kannada else 'Crop is Healthy')}** (Confidence: {conf*100:.1f}%)")
+                speech_text = "ಬೆಳೆ ಆರೋಗ್ಯಕರವಾಗಿದೆ. ಯಾವುದೇ ರೋಗ ಕಂಡುಬಂದಿಲ್ಲ." if is_kannada else "The crop is healthy. No disease detected."
             else:
-                st.error(f"🚨 **Detected: {disease_name.replace('_', ' ').title()}** (Confidence: {conf*100:.1f}%)")
+                d_clean = disease_name.replace('_', ' ').title()
+                st.error(f"🚨 **Detected: {d_clean}** (Confidence: {conf*100:.1f}%)")
+                adv = result.get("advice", "")
+                if is_kannada:
+                    speech_text = f"ಪತ್ತೆಯಾದ ರೋಗ: {d_clean}. ವಿಶ್ವಾಸಾರ್ಹತೆ {conf*100:.0f} ಪ್ರತಿಶತ. {adv}"
+                else:
+                    speech_text = f"Detected disease: {d_clean}. Confidence {conf*100:.0f} percent. {adv}"
+
+            # Voice Speaker Button
+            if speech_text:
+                render_audio_speaker(speech_text, lang=lang_code)
 
             # 2. Top-3 Probabilities
             top_3 = diag.get("top_3", [])
@@ -196,11 +581,112 @@ if "Farmer" in nav_choice:
     st.caption("🛡️ **Disclaimer**: Prototype trained on public datasets; not a substitute for an agricultural officer. | ಕ್ರಾಪ್‌ಗಾರ್ಡ್ ಮಾದರಿಯಾಗಿದ್ದು ಕೃಷಿ ಅಧಿಕಾರಿಗೆ ಪರ್ಯಾಯವಲ್ಲ.")
 
 # ==============================================================================
+# PEST & SOIL SYMPTOM ASSISTANT PAGE
+# ==============================================================================
+elif "Symptom" in nav_choice or "ಸಹಾಯಕ" in nav_choice:
+    header_title = "💬 ಕೀಟ ಮತ್ತು ಮಣ್ಣಿನ ರೋಗ ಲಕ್ಷಣ ಸಹಾಯಕ" if is_kannada else "💬 CropGuard Pest & Soil Symptom Assistant"
+    header_sub = "ಫೋಟೋ ಇಲ್ಲದೆಯೂ ರೋಗ ಲಕ್ಷಣಗಳನ್ನು ವಿವರಿಸಿ ಕೃಷಿ ವಿಜ್ಞಾನ ಸಲಹೆ ಪಡೆಯಿರಿ" if is_kannada else "Grounded agronomic guidance based on observed field symptoms without an image"
+
+    st.markdown(f"""
+    <div class="eco-header">
+        <h1>{header_title}</h1>
+        <p>{header_sub}</p>
+    </div>
+    """, unsafe_allow_html=True)
+
+    col_s1, col_s2 = st.columns([1, 1])
+
+    with col_s1:
+        st.subheader("1. " + ("ಲಕ್ಷಣಗಳನ್ನು ವಿವರಿಸಿ" if is_kannada else "Describe Symptoms"))
+        symptom_crop = st.selectbox(
+            "Target Crop / ಬೆಳೆ:",
+            ["tomato", "potato", "pepper", "ragi"],
+            format_func=lambda x: {"tomato": "Tomato / ಟೊಮ್ಯಾಟೊ", "potato": "Potato / ಆಲೂಗಡ್ಡೆ", "pepper": "Pepper / ಮೆಣಸಿನಕಾಯಿ", "ragi": "Ragi / ರಾಗಿ"}.get(x, x)
+        )
+
+        symptom_examples = [
+            "Concentric dark brown rings target spots on older leaves",
+            "Water-soaked dark lesions with white fungal growth underneath",
+            "Small water-soaked spots with yellow halos",
+            "Spindle-shaped lesions with grey centres on leaves",
+            "ಎಲೆಗಳ ಮೇಲೆ ಕಪ್ಪು ಸುಟ್ಟ ಕಲೆಗಳು ಮತ್ತು ಉಂಗುರ"
+        ]
+        sample_q = st.selectbox("Sample Symptoms / ಉದಾಹರಣೆ ಲಕ್ಷಣಗಳು:", ["-- Type your own --"] + symptom_examples)
+        default_val = "" if sample_q == "-- Type your own --" else sample_q
+
+        # Voice Input for Farmers (Speech Recognition in Kannada)
+        st.markdown("**🎙️ " + ("ಧ್ವನಿ ಮೂಲಕ ಮಾತನಾಡಿ (Talk to the App):" if is_kannada else "Speak to CropGuard (Voice Input):") + "**")
+        render_speech_recognizer(lang=lang_code)
+
+        symptoms_input = st.text_area(
+            "What do you observe on the plant or leaves? / ಗಿಡದಲ್ಲಿ ಏನು ಕಾಣಿಸುತ್ತಿದೆ?:" if not is_kannada else "ಗಿಡ, ಎಲೆ ಅಥವಾ ಮಣ್ಣಿನಲ್ಲಿ ಕಂಡುಬರುವ ಲಕ್ಷಣಗಳನ್ನು ತಿಳಿಸಿ:",
+            value=default_val,
+            placeholder="e.g. Concentric rings with yellow margin on tomato leaves..."
+        )
+
+        query_btn = st.button("🌱 " + ("ಸಲಹೆ ಪಡೆಯಿರಿ / Get Advice" if is_kannada else "Consult Symptom Knowledge Base"))
+        if query_btn and symptoms_input.strip():
+            with st.spinner("Searching UAS Bangalore & ICAR agronomy guides..."):
+                try:
+                    resp = requests.post(
+                        f"{API_URL}/assistant/chat",
+                        json={
+                            "crop": symptom_crop,
+                            "symptoms": symptoms_input,
+                            "language": lang_code,
+                        },
+                        timeout=10
+                    )
+                    if resp.status_code == 200:
+                        st.session_state["symptom_result"] = resp.json()
+                    else:
+                        st.error(f"Error from Assistant API: {resp.text}")
+                except Exception as e:
+                    st.error(f"Connection error: {e}")
+
+    with col_s2:
+        st.subheader("2. " + ("ಕೃಷಿ ತಜ್ಞರ ಮಾರ್ಗದರ್ಶನ" if is_kannada else "Agronomic Assessment"))
+        s_res = st.session_state.get("symptom_result")
+
+        if s_res:
+            is_unc = s_res.get("is_uncertain", False)
+            guidance = s_res.get("guidance", "")
+            matches = s_res.get("matches", [])
+
+            if is_unc:
+                st.warning("⚠️ " + ("ಸ್ಪಷ್ಟ ರೋಗ ಲಕ್ಷಣ ಕಂಡುಬಂದಿಲ್ಲ (Uncertain Match)" if is_kannada else "Inconclusive Symptoms"))
+                st.info(guidance)
+                render_audio_speaker(guidance, lang=lang_code)
+            else:
+                top_m = matches[0]
+                st.success(f"🎯 **{top_m['disease_name']}** (Relevance: {top_m['confidence_score']*100:.0f}%)")
+                st.markdown(f"**Guidance**: {guidance}")
+                
+                audio_text = f"{top_m['disease_name']}. {top_m['treatment']}"
+                render_audio_speaker(audio_text, lang=lang_code)
+
+                with st.expander("🧪 " + ("ಚಿಕಿತ್ಸಾ ಕ್ರಮಗಳು (Treatment)" if is_kannada else "Recommended Treatment & Dosage"), expanded=True):
+                    st.write(f"**Chemical / Spray Action**: {top_m['treatment']}")
+                    st.write(f"**Prevention & Cultural Practices**: {top_m['prevention']}")
+                    st.caption(f"📚 **Source**: {top_m['source']}")
+
+            st.caption(f"🛡️ {s_res.get('disclaimer', '')}")
+        else:
+            st.info("Describe observed leaf spots, wilting, or discolorations on the left to consult the agronomy guide.")
+
+    st.markdown("---")
+    st.caption("🛡️ **Disclaimer**: Prototype advice grounded in UAS Bangalore & ICAR extension guides. Not a substitute for an agricultural officer.")
+
+# ==============================================================================
 # OFFICER PAGE
 # ==============================================================================
-else:
-    st.title("🏛️ Agricultural Officer Analytics & Surveillance")
-    st.markdown("*Real-time incidence monitoring, district breakdown, and diagnosis verification*")
+elif "Officer" in nav_choice or "ಅಧಿಕಾರಿ" in nav_choice:
+    st.markdown("""
+    <div class="eco-header">
+        <h1>🏛️ Agricultural Officer Analytics & Surveillance</h1>
+        <p>Real-time incidence monitoring, district breakdown, and diagnosis verification</p>
+    </div>
+    """, unsafe_allow_html=True)
 
     # Fetch recent diagnoses from backend
     cases_data = []

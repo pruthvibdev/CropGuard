@@ -4,7 +4,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import get_settings
 from app.database import create_tables
-from app.routers import advice, diagnosis, health, weather
+from app.routers import advice, assistant, auth, diagnosis, health, weather
 
 
 @asynccontextmanager
@@ -37,6 +37,8 @@ def create_app() -> FastAPI:
 
     # Register routers
     app.include_router(health.router)
+    app.include_router(auth.router)
+    app.include_router(assistant.router)
     app.include_router(diagnosis.router)
     app.include_router(weather.router)
     app.include_router(advice.router)
