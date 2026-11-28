@@ -101,10 +101,13 @@ def get_advice(disease_name: str, crop: str = "tomato", language: str = "en") ->
 
     # Apply localization rules if requested in Kannada
     if language == "kn":
-        # Check if localized translation exists for this disease
         loc_key = f"disease_{disease_lower}"
+        localized_name = get_localized_string(loc_key, language=language, default=display_name)
         localized_treatment = get_localized_string(f"{loc_key}_treatment", language=language, default=treatment)
+        localized_prevention = get_localized_string(f"{loc_key}_prevention", language=language, default=prevention)
+        display_name = localized_name
         treatment = localized_treatment
+        prevention = localized_prevention
 
     return AdviceResponse(
         disease_name=display_name,

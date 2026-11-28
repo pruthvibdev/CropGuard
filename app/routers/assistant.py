@@ -119,6 +119,15 @@ def query_symptoms(payload: SymptomQueryRequest):
 
     is_uncertain = len(matches) == 0 or (matches and matches[0].confidence_score < 0.5)
 
+    # Localize match details when language is Kannada
+    if payload.language == "kn":
+        from app.services.advice_service import get_localized_string
+        for m in matches:
+            d_key = f"disease_{m.disease_id.lower()}"
+            m.disease_name = get_localized_string(d_key, language="kn", default=m.disease_name)
+            m.treatment = get_localized_string(f"{d_key}_treatment", language="kn", default=m.treatment)
+            m.prevention = get_localized_string(f"{d_key}_prevention", language="kn", default=m.prevention)
+
     if payload.language == "kn":
         if is_uncertain:
             guidance = "ಸ್ಪಷ್ಟ ರೋಗ ಲಕ್ಷಣ ಕಂಡುಬಂದಿಲ್ಲ. ದಯವಿಟ್ಟು ಹತ್ತಿರದ ರೈತ ಸಂಪರ್ಕ ಕೇಂದ್ರ (RSK) ಅಥವಾ ಕೃಷಿ ವಿಸ್ತರಣಾಧಿಕಾರಿಗಳನ್ನು ಸಂಪರ್ಕಿಸಿ."

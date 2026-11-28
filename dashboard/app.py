@@ -41,6 +41,89 @@ def check_backend_alive() -> bool:
     except Exception:
         return False
 
+# Comprehensive bilingual string catalog
+STRINGS = {
+    "app_title": {"en": "🌾 CropGuard — Smart Farming Assistant", "kn": "🌾 ಕ್ರಾಪ್‌ಗಾರ್ಡ್ — ಸ್ಮಾರ್ಟ್ ಕೃಷಿ ಸಹಾಯಕ"},
+    "app_sub": {"en": "Early Crop Disease Detection, Weather Advisories, and Management Guidance", "kn": "ಬೆಳೆ ರೋಗ ತಪಾಸಣೆ, ಹವಾಮಾನ ಮುನ್ನೆಚ್ಚರಿಕೆ ಮತ್ತು ಸೂಕ್ತ ಸಲಹೆಗಳು"},
+    "select_crop_dist": {"en": "1. Select Crop & District", "kn": "1. ಬೆಳೆ ಮತ್ತು ಜಿಲ್ಲೆಯನ್ನು ಆಯ್ಕೆಮಾಡಿ"},
+    "crop_label": {"en": "Target Crop:", "kn": "ಗುರಿ ಬೆಳೆ:"},
+    "dist_label": {"en": "District:", "kn": "ಜಿಲ್ಲೆ:"},
+    "dist_caption": {"en": "📍 District coordinates are used for micro-climate fungal risk calculation.", "kn": "📍 ಜಿಲ್ಲೆಯ ಹವಾಮಾನ ಮಾಹಿತಿಯನ್ನು ಶಿಲೀಂಧ್ರ ರೋಗದ ಅಪಾಯ ಲೆಕ್ಕಾಚಾರಕ್ಕೆ ಬಳಸಲಾಗುತ್ತದೆ."},
+    "provide_photo": {"en": "2. Provide Leaf Photograph", "kn": "2. ಎಲೆಯ ಛಾಯಾಚಿತ್ರ ಒದಗಿಸಿ"},
+    "input_mode": {"en": "Input Mode:", "kn": "ಚಿತ್ರ ವಿಧಾನ:"},
+    "upload_file": {"en": "Upload File", "kn": "ಫೈಲ್ ಅಪ್‌ಲೋಡ್"},
+    "take_photo": {"en": "Take Photo", "kn": "ಕ್ಯಾಮೆರಾ ಫೋಟೋ"},
+    "upload_help": {"en": "Upload a clear leaf photo (JPEG/PNG):", "kn": "ಎಲೆಯ ಸ್ಪಷ್ಟ ಫೋಟೋ ಅಪ್‌ಲೋಡ್ ಮಾಡಿ (JPEG/PNG):"},
+    "camera_help": {"en": "Take a photo of the affected leaf:", "kn": "ಪೀಡಿತ ಎಲೆಯ ಫೋಟೋ ಸೆರೆಹಿಡಿಯಿರಿ:"},
+    "diagnose_btn": {"en": "🔍 Analyze & Diagnose", "kn": "🔍 ರೋಗ ಪರೀಕ್ಷಿಸಿ"},
+    "analyzing": {"en": "Analyzing with calibrated model...", "kn": "ಮಾದರಿಯೊಂದಿಗೆ ವಿಶ್ಲೇಷಿಸಲಾಗುತ್ತಿದೆ..."},
+    "diag_advisory": {"en": "3. Diagnosis & Field Advisory", "kn": "3. ರೋಗ ನಿರ್ಣಯ ಮತ್ತು ಸಲಹೆಗಳು"},
+    "weather_risk": {"en": "Weather Pathogen Risk", "kn": "ಹವಾಮಾನ ರೋಗದ ಅಪಾಯ"},
+    "favorable_weather": {"en": "Favorable micro-climate detected in district. High humidity/temperature promote pathogen proliferation.", "kn": "ಜಿಲ್ಲೆಯಲ್ಲಿ ರೋಗ ಹರಡಲು ಪೂರಕ ಹವಾಮಾನವಿದೆ. ಹೆಚ್ಚಿನ ತೇವಾಂಶ ಮತ್ತು ತಾಪಮಾನದಿಂದ ರೋಗ ಹರಡುವ ಸಾಧ್ಯತೆ ಹೆಚ್ಚು."},
+    "rec_advice": {"en": "Recommended Advice & Management", "kn": "ಶಿಫಾರಸು ಮಾಡಿದ ಚಿಕಿತ್ಸೆ ಮತ್ತು ನಿರ್ವಹಣೆ"},
+    "no_treatment": {"en": "No treatment required. Crop is healthy.", "kn": "ಯಾವುದೇ ಚಿಕಿತ್ಸೆ ಅಗತ್ಯವಿಲ್ಲ. ಬೆಳೆ ಆರೋಗ್ಯಕರವಾಗಿದೆ."},
+    "top3_title": {"en": "Top-3 Calibrated Probabilities", "kn": "ಟಾಪ್-3 ಸಂಭವನೀಯ ರೋಗಗಳು"},
+    "empty_prompt": {"en": "Upload a photo and click 'Analyze' to inspect diagnosis and risk scores.", "kn": "ರೋಗ ಪತ್ತೆಹಚ್ಚಲು ಫೋಟೋ ಅಪ್‌ಲೋಡ್ ಮಾಡಿ 'ರೋಗ ಪರೀಕ್ಷಿಸಿ' ಒತ್ತಿ."},
+    "disclaimer": {"en": "🛡️ Disclaimer: Prototype trained on public datasets; not a substitute for an agricultural officer.", "kn": "🛡️ ಎಚ್ಚರಿಕೆ: ಇದು ಸಾರ್ವಜನಿಕ ದತ್ತಾಂಶದಿಂದ ತರಬೇತಿ ಪಡೆದ ಮಾದರಿಯಾಗಿದ್ದು, ಕೃಷಿ ಅಧಿಕಾರಿಗೆ ಪರ್ಯಾಯವಲ್ಲ."},
+    "symptom_assistant_title": {"en": "💬 CropGuard Pest & Soil Symptom Assistant", "kn": "💬 ಕ್ರಾಪ್‌ಗಾರ್ಡ್ ಕೀಟ ಮತ್ತು ಮಣ್ಣಿನ ರೋಗ ಲಕ್ಷಣ ಸಹಾಯಕ"},
+    "symptom_assistant_sub": {"en": "Grounded agronomic guidance based on observed field symptoms without an image", "kn": "ಫೋಟೋ ಇಲ್ಲದೆಯೂ ರೋಗ ಲಕ್ಷಣಗಳನ್ನು ವಿವರಿಸಿ ಕೃಷಿ ವಿಜ್ಞಾನ ಸಲಹೆ ಪಡೆಯಿರಿ"},
+    "describe_symptoms": {"en": "1. Describe Symptoms", "kn": "1. ರೋಗ ಲಕ್ಷಣಗಳನ್ನು ವಿವರಿಸಿ"},
+    "sample_symptoms": {"en": "Sample Symptoms:", "kn": "ಮಾದರಿ ಲಕ್ಷಣಗಳು:"},
+    "type_own": {"en": "-- Type your own or speak below --", "kn": "-- ನಿಮ್ಮದೇ ಆದ ಲಕ್ಷಣಗಳನ್ನು ಬರೆಯಿರಿ ಅಥವಾ ಮಾತನಾಡಿ --"},
+    "voice_input_label": {"en": "🎙️ Speak to CropGuard (Voice Input):", "kn": "🎙️ ಧ್ವನಿ ಮೂಲಕ ಮಾತನಾಡಿ (ಕನ್ನಡ ಧ್ವನಿ ಇನ್‌ಪುಟ್):"},
+    "symptoms_input_label": {"en": "What do you observe on the plant or leaves?:", "kn": "ಗಿಡ, ಎಲೆ ಅಥವಾ ಮಣ್ಣಿನಲ್ಲಿ ಏನು ಕಂಡುಬರುತ್ತಿದೆ?:"},
+    "symptoms_placeholder": {"en": "e.g. Concentric rings with yellow margin on tomato leaves...", "kn": "ಉದಾ: ಎಲೆಗಳ ಮೇಲೆ ಕಪ್ಪು ಸುಟ್ಟ ಕಲೆಗಳು, ಉಂಗುರದಂತಹ ಚುಕ್ಕೆಗಳು..."},
+    "consult_kb_btn": {"en": "🌱 Consult Symptom Knowledge Base", "kn": "🌱 ಸಲಹೆ ಪಡೆಯಿರಿ"},
+    "searching_kb": {"en": "Searching UAS Bangalore & ICAR agronomy guides...", "kn": "ಕೃಷಿ ವಿಶ್ವವಿದ್ಯಾಲಯ ಮತ್ತು ICAR ಮಾರ್ಗದರ್ಶಿಗಳನ್ನು ಪರಿಶೀಲಿಸಲಾಗುತ್ತಿದೆ..."},
+    "agronomic_assessment": {"en": "2. Agronomic Assessment", "kn": "2. ಕೃಷಿ ತಜ್ಞರ ಮಾರ್ಗದರ್ಶನ"},
+    "inconclusive_title": {"en": "Inconclusive Symptoms (Uncertain Match)", "kn": "ಸ್ಪಷ್ಟ ರೋಗ ಲಕ್ಷಣ ಕಂಡುಬಂದಿಲ್ಲ"},
+    "rec_treatment_dosage": {"en": "Recommended Treatment & Dosage", "kn": "ಶಿಫಾರಸು ಮಾಡಿದ ಚಿಕಿತ್ಸಾ ಕ್ರಮಗಳು"},
+    "spray_action": {"en": "Chemical / Spray Action:", "kn": "ಸಿಂಪಡಿಸಬೇಕಾದ ಔಷಧಿ / ಕ್ರಮ:"},
+    "prevention_practices": {"en": "Prevention & Cultural Practices:", "kn": "ತಡೆಗಟ್ಟುವಿಕೆ ಮತ್ತು ಬೆಳೆ ಪದ್ಧತಿಗಳು:"},
+    "source_label": {"en": "Source:", "kn": "ಮೂಲ:"},
+    "symptom_empty_hint": {"en": "Describe observed leaf spots, wilting, or discolorations on the left or speak via mic.", "kn": "ಎಲೆಗಳ ಮೇಲಿನ ಚುಕ್ಕೆಗಳು, ಬಾಡುವಿಕೆ ಮುಂತಾದ ಲಕ್ಷಣಗಳನ್ನು ಎಡಭಾಗದಲ್ಲಿ ಬರೆಯಿರಿ ಅಥವಾ ಮೈಕ್ ಮೂಲಕ ಮಾತನಾಡಿ."},
+    "officer_title": {"en": "🏛️ Agricultural Officer Analytics & Surveillance", "kn": "🏛️ ಕೃಷಿ ಅಧಿಕಾರಿ ವಿಶ್ಲೇಷಣೆ ಮತ್ತು ಕಣ್ಗಾವಲು"},
+    "officer_sub": {"en": "Real-time incidence monitoring, district breakdown, and diagnosis verification", "kn": "ನೈಜ-ಸಮಯದ ರೋಗ ಹರಡುವಿಕೆ ಪರಿಶೀಲನೆ, ಜಿಲ್ಲಾವಾರು ವಿವರ ಮತ್ತು ರೋಗ ದೃಢೀಕರಣ"},
+    "total_diag": {"en": "Total Diagnoses Recorded", "kn": "ಒಟ್ಟು ದಾಖಲಾದ ಪ್ರಕರಣಗಳು"},
+    "active_outbreaks": {"en": "Active High/Critical Risks", "kn": "ಹೆಚ್ಚಿನ ಅಪಾಯದ ಪ್ರಕರಣಗಳು"},
+    "uncertain_cases": {"en": "Abstained / Uncertain Cases", "kn": "ಕಡಿಮೆ ವಿಶ್ವಾಸಾರ್ಹತೆಯ ಪ್ರಕರಣಗಳು"},
+    "geo_map": {"en": "🗺️ Geographic Distribution of Cases", "kn": "🗺️ ಪ್ರಕರಣಗಳ ಭೌಗೋಳಿಕ ನಕ್ಷೆ"},
+    "cases_disease": {"en": "📊 Cases by Disease", "kn": "📊 ರೋಗವಾರು ಪ್ರಕರಣಗಳು"},
+    "cases_district": {"en": "📍 Cases by District", "kn": "📍 ಜಿಲ್ಲಾವಾರು ಪ್ರಕರಣಗಳು"},
+    "recent_cases": {"en": "📋 Recent Field Diagnoses", "kn": "📋 ಇತ್ತೀಚಿನ ರೋಗ ತಪಾಸಣೆಗಳು"},
+    "verify_title": {"en": "✍️ Confirm or Correct a Diagnosis", "kn": "✍️ ರೋಗ ನಿರ್ಣಯವನ್ನು ದೃಢೀಕರಿಸಿ ಅಥವಾ ತಿದ್ದಿ"},
+    "verify_sub": {"en": "Help improve field accuracy by submitting official ground truth verifications.", "kn": "ಅಧಿಕೃತ ಪರಿಶೀಲನೆಗಳನ್ನು ಸಲ್ಲಿಸುವ ಮೂಲಕ ಕ್ಷೇತ್ರ ನಿಖರತೆಯನ್ನು ಹೆಚ್ಚಿಸಲು ನೆರವಾಗಿ."},
+    "select_case": {"en": "Select Case ID to Review:", "kn": "ಪರಿಶೀಲಿಸಲು ಪ್ರಕರಣ ಸಂಖ್ಯೆ ಆಯ್ಕೆಮಾಡಿ:"},
+    "officer_decision": {"en": "Officer Decision:", "kn": "ಅಧಿಕಾರಿಯ ನಿರ್ಧಾರ:"},
+    "decision_confirm": {"en": "Confirm Diagnosis as Correct", "kn": "ರೋಗ ನಿರ್ಣಯ ಸರಿಯಾಗಿದೆ ಎಂದು ದೃಢೀಕರಿಸಿ"},
+    "decision_correct": {"en": "Correct Disease Name", "kn": "ಸರಿಯಾದ ರೋಗದ ಹೆಸರು ನಮೂದಿಸಿ"},
+    "enter_corrected": {"en": "Enter Corrected Disease Name:", "kn": "ತಿದ್ದುಪಡಿ ರೋಗದ ಹೆಸರು:"},
+    "officer_notes_label": {"en": "Officer Notes / Field Symptoms:", "kn": "ಅಧಿಕಾರಿಯ ಟಿಪ್ಪಣಿ / ಲಕ್ಷಣಗಳು:"},
+    "submit_verify_btn": {"en": "Submit Official Verification", "kn": "ಅಧಿಕೃತ ಪರಿಶೀಲನೆ ಸಲ್ಲಿಸಿ"},
+    "no_cases_yet": {"en": "No field diagnoses recorded yet. Try diagnosing an image on the Farmer page first!", "kn": "ಇನ್ನೂ ಯಾವುದೇ ತಪಾಸಣೆಗಳು ದಾಖಲಾಗಿಲ್ಲ. ಮೊದಲು ರೈತರ ಪುಟದಲ್ಲಿ ತಪಾಸಣೆ ಮಾಡಿ!"},
+}
+
+def t(key: str, lang: str = "en") -> str:
+    """Return localized UI text string."""
+    item = STRINGS.get(key, {})
+    return item.get(lang, item.get("en", key))
+
+
+DISEASE_NAMES_KN = {
+    "early_blight": "ಮುಂಚಿನ ಕರಗು ರೋಗ (Early Blight)",
+    "late_blight": "ತಡವಾದ ಕರಗು ರೋಗ (Late Blight)",
+    "bacterial_spot": "ದುಂಡಾಣು ಚುಕ್ಕೆ ರೋಗ (Bacterial Spot)",
+    "blast": "ಬೆಂಕಿ ರೋಗ / ಬ್ಲಾಸ್ಟ್ (Blast)",
+    "healthy": "ಆರೋಗ್ಯಕರ ಬೆಳೆ (Healthy)",
+}
+
+RISK_LEVEL_KN = {
+    "LOW": "ಕಡಿಮೆ (LOW)",
+    "MEDIUM": "ಮಧ್ಯಮ (MEDIUM)",
+    "HIGH": "ಹೆಚ್ಚು (HIGH)",
+    "CRITICAL": "ಅಪಾಯಕಾರಿ (CRITICAL)",
+}
+
 st.set_page_config(
     page_title="CropGuard — Eco-Friendly Smart Farming",
     page_icon="🌿",
@@ -135,12 +218,19 @@ def render_audio_speaker(text_to_speak: str, lang: str = "kn"):
             utterance.pitch = 1.0;
 
             // Search for available Kannada or Indian locale voice
-            const voices = window.speechSynthesis.getVoices();
-            if (voices && voices.length > 0) {{
-                const targetVoice = voices.find(v => v.lang === "{lang_code}" || v.lang.startsWith("kn") || (("{lang_code}" === "kn-IN") && v.lang === "hi-IN"));
-                if (targetVoice) {{
-                    utterance.voice = targetVoice;
+            const findAndSetVoice = () => {{
+                const voices = window.speechSynthesis.getVoices();
+                if (voices && voices.length > 0) {{
+                    // Look for Kannada voice first (kn, kn-IN)
+                    const knVoice = voices.find(v => v.lang.toLowerCase().replace('_', '-').startsWith("kn"));
+                    if (knVoice) {{
+                        utterance.voice = knVoice;
+                    }}
                 }}
+            }};
+            findAndSetVoice();
+            if (window.speechSynthesis.onvoiceschanged !== undefined) {{
+                window.speechSynthesis.onvoiceschanged = findAndSetVoice;
             }}
 
             utterance.onstart = () => {{
@@ -423,62 +513,58 @@ nav_choice = st.sidebar.radio("Navigation / ಸಂಚರಣೆ", nav_options)
 # ==============================================================================
 # FARMER PAGE
 # ==============================================================================
-if "Farmer" in nav_choice:
-    if is_kannada:
-        st.title("🌾 ಕ್ರಾಪ್‌ಗಾರ್ಡ್ — ಸ್ಮಾರ್ಟ್ ಕೃಷಿ ಸಹಾಯಕ")
-        st.markdown("*ರೋಗ ತಪಾಸಣೆ, ಹವಾಮಾನ ಮುನ್ನೆಚ್ಚರಿಕೆ ಮತ್ತು ಸೂಕ್ತ ಸಲಹೆಗಳು*")
-    else:
-        st.title("🌾 CropGuard — Smart Farming Assistant")
-        st.markdown("*Early Crop Disease Detection, Weather Advisories, and Management Guidance*")
+if "Farmer" in nav_choice or "ರೈತ" in nav_choice:
+    st.title(t("app_title", lang_code))
+    st.markdown(f"*{t('app_sub', lang_code)}*")
 
     col1, col2 = st.columns([1, 1])
 
     with col1:
-        st.subheader("1. " + ("ಬೆಳೆ ಮತ್ತು ಜಿಲ್ಲೆಯನ್ನು ಆಯ್ಕೆಮಾಡಿ" if is_kannada else "Select Crop & District"))
+        st.subheader(t("select_crop_dist", lang_code))
         crop_options = ["tomato", "potato", "pepper", "ragi"]
         crop_labels = {
-            "tomato": "Tomato / ಟೊಮ್ಯಾಟೊ",
-            "potato": "Potato / ಆಲೂಗಡ್ಡೆ",
-            "pepper": "Pepper (Bell) / ದಪ್ಪ ಮೆಣಸಿನಕಾಯಿ",
-            "ragi": "Ragi (Finger Millet) / ರಾಗಿ"
+            "tomato": "Tomato / ಟೊಮ್ಯಾಟೊ" if is_kannada else "Tomato",
+            "potato": "Potato / ಆಲೂಗಡ್ಡೆ" if is_kannada else "Potato",
+            "pepper": "Pepper (Bell) / ದಪ್ಪ ಮೆಣಸಿನಕಾಯಿ" if is_kannada else "Pepper (Bell)",
+            "ragi": "Ragi (Finger Millet) / ರಾಗಿ" if is_kannada else "Ragi (Finger Millet)"
         }
         selected_crop = st.selectbox(
-            "Crop / ಬೆಳೆ:",
+            t("crop_label", lang_code),
             crop_options,
             format_func=lambda x: crop_labels.get(x, x)
         )
 
         districts = get_karnataka_districts()
         selected_district = st.selectbox(
-            "District / ಜಿಲ್ಲೆ:",
+            t("dist_label", lang_code),
             districts,
             index=districts.index("Mandya") if "Mandya" in districts else 0
         )
+        st.caption(t("dist_caption", lang_code))
 
-        st.subheader("2. " + ("ಎಲೆಯ ಫೋಟೋ ಅಪ್‌ಲೋಡ್ ಮಾಡಿ" if is_kannada else "Provide Leaf Photograph"))
+        st.subheader(t("provide_photo", lang_code))
         upload_mode = st.radio(
-            "Input Mode:" if not is_kannada else "ಚಿತ್ರ ವಿಧಾನ:",
-            ["Upload File" if not is_kannada else "ಫೈಲ್ ಅಪ್‌ಲೋಡ್", "Take Photo" if not is_kannada else "ಕ್ಯಾಮೆರಾ ಫೋಟೋ"]
+            t("input_mode", lang_code),
+            [t("upload_file", lang_code), t("take_photo", lang_code)]
         )
 
         uploaded_file = None
-        if "Upload" in upload_mode or "ಅಪ್‌ಲೋಡ್" in upload_mode:
+        if upload_mode == t("upload_file", lang_code):
             uploaded_file = st.file_uploader(
-                "Upload a clear leaf photo (JPEG/PNG):" if not is_kannada else "ಎಲೆಯ ಸ್ಪಷ್ಟ ಫೋಟೋ ಅಪ್‌ಲೋಡ್ ಮಾಡಿ:",
+                t("upload_help", lang_code),
                 type=["jpg", "jpeg", "png", "webp"]
             )
         else:
-            uploaded_file = st.camera_input("Take a photo of the affected leaf:" if not is_kannada else "ಪೀಡಿತ ಎಲೆಯ ಫೋಟೋ ಸೆರೆಹಿಡಿಯಿರಿ:")
+            uploaded_file = st.camera_input(t("camera_help", lang_code))
 
         if uploaded_file:
             raw_bytes = uploaded_file.getvalue()
-            # Client-side resize to max 800px before sending to API
             resized_bytes = resize_image_max_800(raw_bytes)
             st.image(resized_bytes, caption="Uploaded Leaf (Optimized ≤ 800px)", width=320)
 
-            diagnose_btn = st.button("🔍 " + ("ರೋಗ ಪರೀಕ್ಷಿಸಿ / Diagnose" if is_kannada else "Analyze & Diagnose"))
+            diagnose_btn = st.button(t("diagnose_btn", lang_code))
             if diagnose_btn:
-                with st.spinner("Analyzing with calibrated model..." if not is_kannada else "ವಿಶ್ಲೇಷಿಸಲಾಗುತ್ತಿದೆ..."):
+                with st.spinner(t("analyzing", lang_code)):
                     try:
                         files = {"image": ("leaf.jpg", resized_bytes, "image/jpeg")}
                         data = {
@@ -504,7 +590,7 @@ if "Farmer" in nav_choice:
                         st.error(f"Failed to connect to CropGuard API: {e}")
 
     with col2:
-        st.subheader("3. " + ("ಪರಿಣಾಮ ಮತ್ತು ಸಲಹೆಗಳು" if is_kannada else "Diagnosis & Field Advisory"))
+        st.subheader(t("diag_advisory", lang_code))
         result = st.session_state.get("last_result")
 
         if result:
@@ -517,7 +603,7 @@ if "Farmer" in nav_choice:
             # 1. Prediction Banner & Abstention State
             speech_text = ""
             if is_uncertain:
-                st.warning("⚠️ **EXPLICIT NOT SURE (ಕಡಿಮೆ ವಿಶ್ವಾಸಾರ್ಹತೆ)**")
+                st.warning("⚠️ **EXPLICIT NOT SURE (ಕಡಿಮೆ ವಿಶ್ವಾಸಾರ್ಹತೆ)**" if is_kannada else "⚠️ **EXPLICIT NOT SURE (Low Confidence)**")
                 adv = result.get("advice", "Please consult your local Raitha Samparka Kendra.")
                 
                 if is_kannada:
@@ -535,16 +621,17 @@ if "Farmer" in nav_choice:
                     speech_text = f"Model confidence is low. {adv}"
 
             elif is_healthy:
-                st.success(f"🌱 **{('ಬೆಳೆ ಆರೋಗ್ಯಕರವಾಗಿದೆ' if is_kannada else 'Crop is Healthy')}** (Confidence: {conf*100:.1f}%)")
+                healthy_msg = "ಬೆಳೆ ಆರೋಗ್ಯಕರವಾಗಿದೆ" if is_kannada else "Crop is Healthy"
+                st.success(f"🌱 **{healthy_msg}** ({'ವಿಶ್ವಾಸಾರ್ಹತೆ' if is_kannada else 'Confidence'}: {conf*100:.1f}%)")
                 speech_text = "ಬೆಳೆ ಆರೋಗ್ಯಕರವಾಗಿದೆ. ಯಾವುದೇ ರೋಗ ಕಂಡುಬಂದಿಲ್ಲ." if is_kannada else "The crop is healthy. No disease detected."
             else:
-                d_clean = disease_name.replace('_', ' ').title()
-                st.error(f"🚨 **Detected: {d_clean}** (Confidence: {conf*100:.1f}%)")
+                d_display = DISEASE_NAMES_KN.get(disease_name.lower(), disease_name.replace('_', ' ').title()) if is_kannada else disease_name.replace('_', ' ').title()
+                st.error(f"🚨 **{'ಪತ್ತೆಯಾದ ರೋಗ' if is_kannada else 'Detected'}: {d_display}** ({'ವಿಶ್ವಾಸಾರ್ಹತೆ' if is_kannada else 'Confidence'}: {conf*100:.1f}%)")
                 adv = result.get("advice", "")
                 if is_kannada:
-                    speech_text = f"ಪತ್ತೆಯಾದ ರೋಗ: {d_clean}. ವಿಶ್ವಾಸಾರ್ಹತೆ {conf*100:.0f} ಪ್ರತಿಶತ. {adv}"
+                    speech_text = f"ಪತ್ತೆಯಾದ ರೋಗ: {d_display}. ವಿಶ್ವಾಸಾರ್ಹತೆ {conf*100:.0f} ಪ್ರತಿಶತ. {adv}"
                 else:
-                    speech_text = f"Detected disease: {d_clean}. Confidence {conf*100:.0f} percent. {adv}"
+                    speech_text = f"Detected disease: {d_display}. Confidence {conf*100:.0f} percent. {adv}"
 
             # Voice Speaker Button
             if speech_text:
@@ -553,21 +640,26 @@ if "Farmer" in nav_choice:
             # 2. Top-3 Probabilities
             top_3 = diag.get("top_3", [])
             if top_3:
-                with st.expander("📊 " + ("ಟಾಪ್-3 ವಿಶ್ಲೇಷಣೆ" if is_kannada else "Top-3 Calibrated Probabilities")):
-                    for t in top_3:
-                        st.progress(min(1.0, t["confidence"]), text=f"{t['condition'].replace('_', ' ').title()}: {t['confidence']*100:.1f}%")
+                with st.expander("📊 " + t("top3_title", lang_code)):
+                    for t_item in top_3:
+                        cond_name = t_item['condition']
+                        c_display = DISEASE_NAMES_KN.get(cond_name.lower(), cond_name.replace('_', ' ').title()) if is_kannada else cond_name.replace('_', ' ').title()
+                        st.progress(min(1.0, t_item["confidence"]), text=f"{c_display}: {t_item['confidence']*100:.1f}%")
 
             # 3. Weather Risk Level & Reasoning
             risk_score = result.get("risk_score")
             risk_level = (result.get("risk_level") or "low").upper()
             if risk_score is not None:
-                st.markdown(f"**Weather Disease Risk**: `{risk_level}` (Score: {risk_score}/100)")
+                risk_lvl_disp = RISK_LEVEL_KN.get(risk_level, risk_level) if is_kannada else risk_level
+                risk_title = t("weather_risk", lang_code)
+                score_label = "ಅಂಕ" if is_kannada else "Score"
+                st.markdown(f"**{risk_title}**: `{risk_lvl_disp}` ({score_label}: {risk_score}/100)")
                 if risk_level in ("HIGH", "CRITICAL"):
-                    st.info(f"Favorable micro-climate detected in {selected_district}. Humidity and temperature promote pathogen proliferation.")
+                    st.info(t("favorable_weather", lang_code))
 
             # 4. Treatment & Prevention Advice
-            st.markdown("### 📋 " + ("ಚಿಕಿತ್ಸಾ ಕ್ರಮಗಳು" if is_kannada else "Recommended Advice"))
-            st.write(result.get("advice", "No treatment required."))
+            st.markdown("### 📋 " + t("rec_advice", lang_code))
+            st.write(result.get("advice", t("no_treatment", lang_code)))
 
             # 5. Unverified Agronomy Notes
             unverified_notes = result.get("unverified_notes", [])
@@ -575,17 +667,17 @@ if "Farmer" in nav_choice:
                 for note in unverified_notes:
                     st.caption(f"ℹ️ {note}")
         else:
-            st.info("Upload a photo and click 'Analyze' to inspect diagnosis and risk scores." if not is_kannada else "ರೋಗ ಪತ್ತೆಹಚ್ಚಲು ಫೋಟೋ ಅಪ್‌ಲೋಡ್ ಮಾಡಿ 'ರೋಗ ಪರೀಕ್ಷಿಸಿ' ಒತ್ತಿ.")
+            st.info(t("empty_prompt", lang_code))
 
     st.markdown("---")
-    st.caption("🛡️ **Disclaimer**: Prototype trained on public datasets; not a substitute for an agricultural officer. | ಕ್ರಾಪ್‌ಗಾರ್ಡ್ ಮಾದರಿಯಾಗಿದ್ದು ಕೃಷಿ ಅಧಿಕಾರಿಗೆ ಪರ್ಯಾಯವಲ್ಲ.")
+    st.caption(t("disclaimer", lang_code))
 
 # ==============================================================================
 # PEST & SOIL SYMPTOM ASSISTANT PAGE
 # ==============================================================================
 elif "Symptom" in nav_choice or "ಸಹಾಯಕ" in nav_choice:
-    header_title = "💬 ಕೀಟ ಮತ್ತು ಮಣ್ಣಿನ ರೋಗ ಲಕ್ಷಣ ಸಹಾಯಕ" if is_kannada else "💬 CropGuard Pest & Soil Symptom Assistant"
-    header_sub = "ಫೋಟೋ ಇಲ್ಲದೆಯೂ ರೋಗ ಲಕ್ಷಣಗಳನ್ನು ವಿವರಿಸಿ ಕೃಷಿ ವಿಜ್ಞಾನ ಸಲಹೆ ಪಡೆಯಿರಿ" if is_kannada else "Grounded agronomic guidance based on observed field symptoms without an image"
+    header_title = t("symptom_assistant_title", lang_code)
+    header_sub = t("symptom_assistant_sub", lang_code)
 
     st.markdown(f"""
     <div class="eco-header">
@@ -597,9 +689,9 @@ elif "Symptom" in nav_choice or "ಸಹಾಯಕ" in nav_choice:
     col_s1, col_s2 = st.columns([1, 1])
 
     with col_s1:
-        st.subheader("1. " + ("ಲಕ್ಷಣಗಳನ್ನು ವಿವರಿಸಿ" if is_kannada else "Describe Symptoms"))
+        st.subheader(t("describe_symptoms", lang_code))
         symptom_crop = st.selectbox(
-            "Target Crop / ಬೆಳೆ:",
+            t("crop_label", lang_code),
             ["tomato", "potato", "pepper", "ragi"],
             format_func=lambda x: {"tomato": "Tomato / ಟೊಮ್ಯಾಟೊ", "potato": "Potato / ಆಲೂಗಡ್ಡೆ", "pepper": "Pepper / ಮೆಣಸಿನಕಾಯಿ", "ragi": "Ragi / ರಾಗಿ"}.get(x, x)
         )
@@ -610,23 +702,28 @@ elif "Symptom" in nav_choice or "ಸಹಾಯಕ" in nav_choice:
             "Small water-soaked spots with yellow halos",
             "Spindle-shaped lesions with grey centres on leaves",
             "ಎಲೆಗಳ ಮೇಲೆ ಕಪ್ಪು ಸುಟ್ಟ ಕಲೆಗಳು ಮತ್ತು ಉಂಗುರ"
+        ] if not is_kannada else [
+            "ಎಲೆಗಳ ಮೇಲೆ ಕಪ್ಪು ಸುಟ್ಟ ಕಲೆಗಳು ಮತ್ತು ಉಂಗುರ",
+            "ಎಲೆಗಳ ಕೆಳಭಾಗದಲ್ಲಿ ಬಿಳಿ ಶಿಲೀಂಧ್ರ ಮತ್ತು ನೀರಿನ ಕಲೆಗಳು",
+            "ಹಳದಿ ಅಂಚಿನ ಸಣ್ಣ ಕಪ್ಪು ಚುಕ್ಕೆಗಳು",
+            "ಎಲೆಗಳ ಮೇಲೆ ಕಂದು ಬಣ್ಣದ ಉದ್ದನೆಯ ಚುಕ್ಕೆಗಳು"
         ]
-        sample_q = st.selectbox("Sample Symptoms / ಉದಾಹರಣೆ ಲಕ್ಷಣಗಳು:", ["-- Type your own --"] + symptom_examples)
-        default_val = "" if sample_q == "-- Type your own --" else sample_q
+        sample_q = st.selectbox(t("sample_symptoms", lang_code), [t("type_own", lang_code)] + symptom_examples)
+        default_val = "" if sample_q == t("type_own", lang_code) else sample_q
 
         # Voice Input for Farmers (Speech Recognition in Kannada)
-        st.markdown("**🎙️ " + ("ಧ್ವನಿ ಮೂಲಕ ಮಾತನಾಡಿ (Talk to the App):" if is_kannada else "Speak to CropGuard (Voice Input):") + "**")
+        st.markdown(f"**{t('voice_input_label', lang_code)}**")
         render_speech_recognizer(lang=lang_code)
 
         symptoms_input = st.text_area(
-            "What do you observe on the plant or leaves? / ಗಿಡದಲ್ಲಿ ಏನು ಕಾಣಿಸುತ್ತಿದೆ?:" if not is_kannada else "ಗಿಡ, ಎಲೆ ಅಥವಾ ಮಣ್ಣಿನಲ್ಲಿ ಕಂಡುಬರುವ ಲಕ್ಷಣಗಳನ್ನು ತಿಳಿಸಿ:",
+            t("symptoms_input_label", lang_code),
             value=default_val,
-            placeholder="e.g. Concentric rings with yellow margin on tomato leaves..."
+            placeholder=t("symptoms_placeholder", lang_code)
         )
 
-        query_btn = st.button("🌱 " + ("ಸಲಹೆ ಪಡೆಯಿರಿ / Get Advice" if is_kannada else "Consult Symptom Knowledge Base"))
+        query_btn = st.button(t("consult_kb_btn", lang_code))
         if query_btn and symptoms_input.strip():
-            with st.spinner("Searching UAS Bangalore & ICAR agronomy guides..."):
+            with st.spinner(t("searching_kb", lang_code)):
                 try:
                     resp = requests.post(
                         f"{API_URL}/assistant/chat",
@@ -645,7 +742,7 @@ elif "Symptom" in nav_choice or "ಸಹಾಯಕ" in nav_choice:
                     st.error(f"Connection error: {e}")
 
     with col_s2:
-        st.subheader("2. " + ("ಕೃಷಿ ತಜ್ಞರ ಮಾರ್ಗದರ್ಶನ" if is_kannada else "Agronomic Assessment"))
+        st.subheader(t("agronomic_assessment", lang_code))
         s_res = st.session_state.get("symptom_result")
 
         if s_res:
@@ -654,37 +751,38 @@ elif "Symptom" in nav_choice or "ಸಹಾಯಕ" in nav_choice:
             matches = s_res.get("matches", [])
 
             if is_unc:
-                st.warning("⚠️ " + ("ಸ್ಪಷ್ಟ ರೋಗ ಲಕ್ಷಣ ಕಂಡುಬಂದಿಲ್ಲ (Uncertain Match)" if is_kannada else "Inconclusive Symptoms"))
+                st.warning("⚠️ " + t("inconclusive_title", lang_code))
                 st.info(guidance)
                 render_audio_speaker(guidance, lang=lang_code)
             else:
                 top_m = matches[0]
-                st.success(f"🎯 **{top_m['disease_name']}** (Relevance: {top_m['confidence_score']*100:.0f}%)")
-                st.markdown(f"**Guidance**: {guidance}")
+                match_label = "ಹೊಂದಾಣಿಕೆ" if is_kannada else "Relevance"
+                st.success(f"🎯 **{top_m['disease_name']}** ({match_label}: {top_m['confidence_score']*100:.0f}%)")
+                st.markdown(f"**{'ಮಾರ್ಗದರ್ಶನ' if is_kannada else 'Guidance'}**: {guidance}")
                 
                 audio_text = f"{top_m['disease_name']}. {top_m['treatment']}"
                 render_audio_speaker(audio_text, lang=lang_code)
 
-                with st.expander("🧪 " + ("ಚಿಕಿತ್ಸಾ ಕ್ರಮಗಳು (Treatment)" if is_kannada else "Recommended Treatment & Dosage"), expanded=True):
-                    st.write(f"**Chemical / Spray Action**: {top_m['treatment']}")
-                    st.write(f"**Prevention & Cultural Practices**: {top_m['prevention']}")
-                    st.caption(f"📚 **Source**: {top_m['source']}")
+                with st.expander("🧪 " + t("rec_treatment_dosage", lang_code), expanded=True):
+                    st.write(f"**{t('spray_action', lang_code)}** {top_m['treatment']}")
+                    st.write(f"**{t('prevention_practices', lang_code)}** {top_m['prevention']}")
+                    st.caption(f"📚 **{t('source_label', lang_code)}** {top_m['source']}")
 
             st.caption(f"🛡️ {s_res.get('disclaimer', '')}")
         else:
-            st.info("Describe observed leaf spots, wilting, or discolorations on the left to consult the agronomy guide.")
+            st.info(t("symptom_empty_hint", lang_code))
 
     st.markdown("---")
-    st.caption("🛡️ **Disclaimer**: Prototype advice grounded in UAS Bangalore & ICAR extension guides. Not a substitute for an agricultural officer.")
+    st.caption("🛡️ " + t("disclaimer", lang_code))
 
 # ==============================================================================
 # OFFICER PAGE
 # ==============================================================================
 elif "Officer" in nav_choice or "ಅಧಿಕಾರಿ" in nav_choice:
-    st.markdown("""
+    st.markdown(f"""
     <div class="eco-header">
-        <h1>🏛️ Agricultural Officer Analytics & Surveillance</h1>
-        <p>Real-time incidence monitoring, district breakdown, and diagnosis verification</p>
+        <h1>{t("officer_title", lang_code)}</h1>
+        <p>{t("officer_sub", lang_code)}</p>
     </div>
     """, unsafe_allow_html=True)
 
@@ -701,11 +799,11 @@ elif "Officer" in nav_choice or "ಅಧಿಕಾರಿ" in nav_choice:
 
     if not df_cases.empty:
         colA, colB, colC = st.columns(3)
-        colA.metric("Total Diagnoses Recorded", len(df_cases))
-        colB.metric("Active Outbreaks (High/Crit)", len(df_cases[df_cases["risk_level"].isin(["high", "critical"])]))
-        colC.metric("Abstained / Uncertain Cases", len(df_cases[df_cases["is_uncertain"] == True]))
+        colA.metric(t("total_diag", lang_code), len(df_cases))
+        colB.metric(t("active_outbreaks", lang_code), len(df_cases[df_cases["risk_level"].isin(["high", "critical"])]))
+        colC.metric(t("uncertain_cases", lang_code), len(df_cases[df_cases["is_uncertain"] == True]))
 
-        st.markdown("### 🗺️ Geographic Distribution of Cases")
+        st.markdown(f"### {t('geo_map', lang_code)}")
         # Map districts
         if DISTRICTS_FILE.exists():
             with open(DISTRICTS_FILE, "r") as f:
@@ -726,40 +824,45 @@ elif "Officer" in nav_choice or "ಅಧಿಕಾರಿ" in nav_choice:
 
         col1, col2 = st.columns([1, 1])
         with col1:
-            st.markdown("### 📊 Cases by Disease")
+            st.markdown(f"### {t('cases_disease', lang_code)}")
             disease_counts = df_cases["disease_name"].value_counts()
             st.bar_chart(disease_counts)
 
         with col2:
-            st.markdown("### 📍 Cases by District")
+            st.markdown(f"### {t('cases_district', lang_code)}")
             district_counts = df_cases["region"].fillna("Unknown").value_counts()
             st.bar_chart(district_counts)
 
-        st.markdown("### 📋 Recent Field Diagnoses")
+        st.markdown(f"### {t('recent_cases', lang_code)}")
         st.dataframe(df_cases, use_container_width=True)
 
         # Confirm / Correct Diagnosis Feature
         st.markdown("---")
-        st.subheader("✍️ Confirm or Correct a Diagnosis")
-        st.markdown("Help improve field accuracy by submitting official ground truth verifications.")
+        st.subheader(t("verify_title", lang_code))
+        st.markdown(t("verify_sub", lang_code))
 
         case_ids = df_cases["id"].tolist()
-        selected_id = st.selectbox("Select Case ID to Review:", case_ids)
+        selected_id = st.selectbox(t("select_case", lang_code), case_ids)
         target_case = df_cases[df_cases["id"] == selected_id].iloc[0]
 
-        st.write(f"**Current System Classification**: `{target_case['crop']}` → `{target_case['disease_name']}` (Confidence: {target_case['confidence']*100:.1f}%)")
+        curr_class_label = "ಪ್ರಸ್ತುತ ಮಾದರಿ ವರ್ಗೀಕರಣ" if is_kannada else "Current System Classification"
+        conf_label = "ವಿಶ್ವಾಸಾರ್ಹತೆ" if is_kannada else "Confidence"
+        st.write(f"**{curr_class_label}**: `{target_case['crop']}` → `{target_case['disease_name']}` ({conf_label}: {target_case['confidence']*100:.1f}%)")
 
         col_c1, col_c2 = st.columns(2)
         with col_c1:
-            action = st.radio("Officer Decision:", ["Confirm Diagnosis as Correct", "Correct Disease Name"])
+            decision_opts = [t("decision_confirm", lang_code), t("decision_correct", lang_code)]
+            action = st.radio(t("officer_decision", lang_code), decision_opts)
         with col_c2:
+            is_confirm = action == t("decision_confirm", lang_code)
             corrected_disease = st.text_input(
-                "Enter Corrected Disease Name:",
-                value=target_case["disease_name"] if action == "Confirm Diagnosis as Correct" else ""
+                t("enter_corrected", lang_code),
+                value=target_case["disease_name"] if is_confirm else ""
             )
-            officer_notes = st.text_input("Officer Notes / Field Symptoms:", placeholder="e.g. Verified early blight lesions on lower canopy")
+            placeholder_notes = "ಉದಾ: ಎಲೆಗಳ ಮೇಲೆ ಮುಂಚಿನ ಕರಗು ರೋಗದ ಲಕ್ಷಣಗಳು ದೃಢಪಟ್ಟಿವೆ" if is_kannada else "e.g. Verified early blight lesions on lower canopy"
+            officer_notes = st.text_input(t("officer_notes_label", lang_code), placeholder=placeholder_notes)
 
-        if st.button("Submit Official Verification"):
+        if st.button(t("submit_verify_btn", lang_code)):
             CORRECTIONS_FILE.parent.mkdir(parents=True, exist_ok=True)
             correction_row = {
                 "timestamp": str(datetime.now()),
@@ -767,8 +870,8 @@ elif "Officer" in nav_choice or "ಅಧಿಕಾರಿ" in nav_choice:
                 "crop": target_case["crop"],
                 "model_disease": target_case["disease_name"],
                 "model_confidence": target_case["confidence"],
-                "verified_disease": target_case["disease_name"] if "Confirm" in action else corrected_disease,
-                "is_corrected": "Correct" in action,
+                "verified_disease": target_case["disease_name"] if is_confirm else corrected_disease,
+                "is_corrected": not is_confirm,
                 "officer_notes": officer_notes,
                 "district": target_case["region"],
             }
@@ -778,9 +881,10 @@ elif "Officer" in nav_choice or "ಅಧಿಕಾರಿ" in nav_choice:
             else:
                 df_new.to_csv(CORRECTIONS_FILE, mode="w", header=True, index=False)
 
-            st.success(f"Verification recorded successfully for Case #{selected_id} in {CORRECTIONS_FILE}!")
+            success_msg = f"ಪ್ರಕರಣ #{selected_id} ರ ಪರಿಶೀಲನೆ ಯಶಸ್ವಿಯಾಗಿ ದಾಖಲಾಗಿದೆ!" if is_kannada else f"Verification recorded successfully for Case #{selected_id} in {CORRECTIONS_FILE}!"
+            st.success(success_msg)
     else:
-        st.info("No field diagnoses recorded yet. Try diagnosing an image on the Farmer page first!")
+        st.info(t("no_cases_yet", lang_code))
 
     st.markdown("---")
-    st.caption("🛡️ **CropGuard Surveillance Portal** | Department of Agriculture, Karnataka")
+    st.caption("🛡️ " + t("disclaimer", lang_code))
