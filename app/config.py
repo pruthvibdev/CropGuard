@@ -32,6 +32,9 @@ class Settings(BaseSettings):
     # Database
     database_url: str = "sqlite:///./cropguard.db"
 
+    # Officer portal PIN (override via .env for anything beyond a local demo)
+    officer_pin: str = "karnataka_agri_2026"
+
     # Telegram Bot
     telegram_bot_token: str = ""
 

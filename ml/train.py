@@ -286,9 +286,11 @@ def train_model(
             best_val_f1 = val_f1
             best_model_weights = model.state_dict().copy()
 
-    # Save best model
+    # Save best model and its class ordering (needed for correct inference later)
     model_save_path = out_dir / "best_model.pth"
     torch.save(best_model_weights or model.state_dict(), model_save_path)
+    with open(out_dir / "classes.json", "w", encoding="utf-8") as f:
+        json.dump(classes, f, indent=2)
 
     # Final Test Set Evaluation
     if best_model_weights:

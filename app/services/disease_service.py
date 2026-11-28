@@ -27,9 +27,14 @@ try:
     import torch
     import torch.nn as nn
     import torchvision.transforms as T
-    import timm
 except ImportError:
     torch = None
+    T = None
+
+try:
+    import timm
+except ImportError:
+    timm = None
 
 logger = logging.getLogger("CropGuard.DiseaseService")
 
@@ -54,6 +59,8 @@ DEFAULT_CALIBRATION_PATHS = [
 
 DEFAULT_CLASSES_PATHS = [
     Path("models/classes.json"),
+    Path("runs/exp1/classes.json"),
+    Path("runs/eval1/classes.json"),
     Path("config/classes.json"),
 ]
 
@@ -86,25 +93,19 @@ def load_model_and_calibration():
 
     _INITIALIZED = True
 
-    # 1. Load Classes
-    for p in DEFAULT_CLASSES_PATHS:
-        if p.exists():
-            try:
-                with open(p, "r", encoding="utf-8") as f:
-                    _LOADED_CLASSES = json.load(f)
-                break
-            except Exception as e:
-                logger.warning(f"Could not load classes from {p}: {e}")
-
-    if not _LOADED_CLASSES:
-        _LOADED_CLASSES = FALLBACK_CLASSES
-
-    # 2. Load Calibration & Threshold
+    # 1. Load Calibration & Threshold. Some artifacts also embed the class list;
+    # merge across files so a training run's classes and an eval run's temperature
+    # can come from different artifacts.
+    classes_from_calibration: List[str] = []
+    calibration_loaded = False
     for p in DEFAULT_CALIBRATION_PATHS:
-        if p.exists():
-            try:
-                with open(p, "r", encoding="utf-8") as f:
-                    calib_data = json.load(f)
+        if not p.exists():
+            continue
+        try:
+            with open(p, "r", encoding="utf-8") as f:
+                calib_data = json.load(f)
+
+            if not calibration_loaded:
                 if "calibration" in calib_data:
                     _LOADED_TEMPERATURE = float(calib_data["calibration"].get("temperature", 1.0))
                 elif "temperature" in calib_data:
@@ -114,11 +115,30 @@ def load_model_and_calibration():
                     _LOADED_THRESHOLD = float(calib_data["abstain_policy"].get("recommended_threshold", 0.65))
                 elif "recommended_threshold" in calib_data:
                     _LOADED_THRESHOLD = float(calib_data.get("recommended_threshold", 0.65))
-                break
-            except Exception as e:
-                logger.warning(f"Could not read calibration from {p}: {e}")
+                calibration_loaded = True
 
-    # 3. Load Model Weights (CPU only)
+            embedded = calib_data.get("classes")
+            if isinstance(embedded, list) and embedded and not classes_from_calibration:
+                classes_from_calibration = embedded
+        except Exception as e:
+            logger.warning(f"Could not read calibration from {p}: {e}")
+
+    # 2. Load class list: explicit classes file wins, then calibration artifact, then fallback
+    for p in DEFAULT_CLASSES_PATHS:
+        if p.exists():
+            try:
+                with open(p, "r", encoding="utf-8") as f:
+                    loaded_classes = json.load(f)
+                if isinstance(loaded_classes, list) and loaded_classes:
+                    _LOADED_CLASSES = loaded_classes
+                    break
+            except Exception as e:
+                logger.warning(f"Could not load classes from {p}: {e}")
+
+    if not _LOADED_CLASSES:
+        _LOADED_CLASSES = classes_from_calibration or FALLBACK_CLASSES
+
+    # 3. Load Model Weights (CPU only) — requires both torch and timm
     if torch is not None and timm is not None:
         for p in DEFAULT_MODEL_PATHS:
             if p.exists():
@@ -133,6 +153,13 @@ def load_model_and_calibration():
                     break
                 except Exception as e:
                     logger.error(f"Error loading model weights from {p}: {e}")
+    else:
+        logger.warning(
+            "Real inference disabled (torch available=%s, timm available=%s); "
+            "the labelled demo/synthetic fallback will be used.",
+            torch is not None,
+            timm is not None,
+        )
 
 
 def mask_logits_for_crop(logits: np.ndarray, crop: str, class_names: List[str]) -> np.ndarray:
@@ -155,6 +182,125 @@ def softmax_with_temperature(logits: np.ndarray, temperature: float = 1.0) -> np
     if sum_exps <= 0:
         return np.ones_like(logits) / len(logits)
     return exps / sum_exps
+
+
+DEMO_IMAGES_DIR = Path("data/demo_images")
+DEMO_HASH_TOLERANCE = 10
+_DEMO_HASHES: Optional[Dict[str, int]] = None
+
+# Scripted, clearly-labelled results for the three bundled demo images.
+# These are ONLY used when no trained weights are available.
+DEMO_RESULTS = {
+    "demo_early_blight_tomato.jpg": {
+        "disease_name": "early_blight",
+        "confidence": 0.892,
+        "is_healthy": False,
+        "is_uncertain": False,
+        "top_3": [
+            ("tomato__early_blight", 0.892),
+            ("tomato__late_blight", 0.061),
+            ("tomato__healthy", 0.047),
+        ],
+    },
+    "demo_healthy_tomato.jpg": {
+        "disease_name": None,
+        "confidence": 0.934,
+        "is_healthy": True,
+        "is_uncertain": False,
+        "top_3": [
+            ("tomato__healthy", 0.934),
+            ("tomato__early_blight", 0.039),
+            ("tomato__late_blight", 0.027),
+        ],
+    },
+    "demo_ambiguous_abstain.jpg": {
+        "disease_name": "early_blight",
+        "confidence": 0.412,
+        "is_healthy": False,
+        "is_uncertain": True,
+        "top_3": [
+            ("tomato__early_blight", 0.412),
+            ("tomato__late_blight", 0.318),
+            ("tomato__healthy", 0.270),
+        ],
+    },
+}
+
+
+def _dhash(image: Image.Image, hash_size: int = 8) -> int:
+    """Compute a 64-bit difference hash that survives resize/JPEG re-encoding."""
+    gray = image.convert("L").resize((hash_size + 1, hash_size), Image.Resampling.LANCZOS)
+    pixels = gray.tobytes()
+    bits = 0
+    for row in range(hash_size):
+        offset = row * (hash_size + 1)
+        for col in range(hash_size):
+            bits = (bits << 1) | (1 if pixels[offset + col] > pixels[offset + col + 1] else 0)
+    return bits
+
+
+def _load_demo_hashes() -> Dict[str, int]:
+    """Hash the bundled demo images once."""
+    global _DEMO_HASHES
+    if _DEMO_HASHES is not None:
+        return _DEMO_HASHES
+
+    _DEMO_HASHES = {}
+    for name in DEMO_RESULTS:
+        path = DEMO_IMAGES_DIR / name
+        if not path.exists():
+            continue
+        try:
+            with Image.open(path) as img:
+                _DEMO_HASHES[name] = _dhash(img)
+        except Exception as e:
+            logger.warning(f"Could not hash demo image {path}: {e}")
+    return _DEMO_HASHES
+
+
+def _match_demo_case(image_bytes: bytes) -> Optional[str]:
+    """Return the demo case name if the upload matches a bundled demo image."""
+    hashes = _load_demo_hashes()
+    if not hashes:
+        return None
+    try:
+        with Image.open(io.BytesIO(image_bytes)) as img:
+            candidate = _dhash(img)
+    except Exception:
+        return None
+
+    best_name: Optional[str] = None
+    best_dist = 65
+    for name, ref in hashes.items():
+        dist = (candidate ^ ref).bit_count()
+        if dist < best_dist:
+            best_name, best_dist = name, dist
+
+    if best_name is not None and best_dist <= DEMO_HASH_TOLERANCE:
+        logger.info(f"Demo image matched: {best_name} (hamming distance {best_dist})")
+        return best_name
+    return None
+
+
+def _demo_result(case_name: str) -> DiagnosisResult:
+    """Build a scripted DiagnosisResult for a bundled demo image."""
+    spec = DEMO_RESULTS[case_name]
+    return DiagnosisResult(
+        disease_name=spec["disease_name"],
+        pest_name=None,
+        confidence=spec["confidence"],
+        is_healthy=spec["is_healthy"],
+        is_uncertain=spec["is_uncertain"],
+        top_3=[
+            {
+                "condition": cls.split("__", 1)[1],
+                "class": cls,
+                "confidence": conf,
+            }
+            for cls, conf in spec["top_3"]
+        ],
+        demo_mode=True,
+    )
 
 
 def predict_disease(image_bytes: bytes, crop: str = "tomato") -> DiagnosisResult:
@@ -187,7 +333,13 @@ def predict_disease(image_bytes: bytes, crop: str = "tomato") -> DiagnosisResult
             logger.error(f"Inference error on uploaded image: {e}")
             raw_logits = np.zeros(len(classes), dtype=np.float32)
     else:
-        # Fallback when weights file not yet populated: produce deterministic crop-specific scores
+        # No trained weights: serve a clearly-labelled scripted result for the
+        # bundled demo images, otherwise fall back to a safe abstain state.
+        demo_case = _match_demo_case(image_bytes)
+        if demo_case:
+            return _demo_result(demo_case)
+
+        # Deterministic crop-specific scores for arbitrary uploads.
         raw_logits = np.zeros(len(classes), dtype=np.float32)
         # Give a small base score to classes matching this crop
         crop_prefix = crop_lower + "__"

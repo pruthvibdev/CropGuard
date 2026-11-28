@@ -521,17 +521,23 @@ if "Farmer" in nav_choice or "ರೈತ" in nav_choice:
 
     with col1:
         st.subheader(t("select_crop_dist", lang_code))
-        crop_options = ["tomato", "potato", "pepper", "ragi"]
+        # Ragi image diagnosis is not covered by the trained model yet; it is
+        # available through the text-based Symptom Assistant only.
+        crop_options = ["tomato", "potato", "pepper"]
         crop_labels = {
             "tomato": "Tomato / ಟೊಮ್ಯಾಟೊ" if is_kannada else "Tomato",
             "potato": "Potato / ಆಲೂಗಡ್ಡೆ" if is_kannada else "Potato",
             "pepper": "Pepper (Bell) / ದಪ್ಪ ಮೆಣಸಿನಕಾಯಿ" if is_kannada else "Pepper (Bell)",
-            "ragi": "Ragi (Finger Millet) / ರಾಗಿ" if is_kannada else "Ragi (Finger Millet)"
         }
         selected_crop = st.selectbox(
             t("crop_label", lang_code),
             crop_options,
             format_func=lambda x: crop_labels.get(x, x)
+        )
+        st.caption(
+            "ರಾಗಿ ಚಿತ್ರ ವಿಶ್ಲೇಷಣೆ ಇನ್ನೂ ಲಭ್ಯವಿಲ್ಲ — ದಯವಿಟ್ಟು ರೋಗ ಲಕ್ಷಣ ಸಹಾಯಕವನ್ನು ಬಳಸಿ."
+            if is_kannada
+            else "Ragi image diagnosis is not in the model yet — use the Symptom Assistant for ragi."
         )
 
         districts = get_karnataka_districts()
@@ -599,6 +605,12 @@ if "Farmer" in nav_choice or "ರೈತ" in nav_choice:
             is_healthy = diag.get("is_healthy", False)
             disease_name = diag.get("disease_name") or "Healthy"
             conf = diag.get("confidence", 0.0)
+
+            if diag.get("demo_mode"):
+                st.caption(
+                    "🧪 **Demo mode / ಡೆಮೊ ಮೋಡ್**: trained model weights are not loaded, so this result "
+                    "is scripted for the bundled demo images. Add `models/best_model.pth` for real inference."
+                )
 
             # 1. Prediction Banner & Abstention State
             speech_text = ""

@@ -16,6 +16,7 @@ This document provides a minute-by-minute demonstration walkthrough for project 
    - `demo_early_blight_tomato.jpg` (Diseased tomato leaf)
    - `demo_healthy_tomato.jpg` (Healthy tomato leaf)
    - `demo_ambiguous_abstain.jpg` (Ambiguous image triggering the safety abstain state)
+5. **If `models/best_model.pth` is absent** (no trained weights), the API serves a clearly-labelled **demo-mode** result for these three images. The dashboard shows a "🧪 Demo mode" caption. Say so honestly if asked — the numbers are scripted, not live inference. Real inference requires training the model and installing `timm`.
 
 ---
 
@@ -23,7 +24,7 @@ This document provides a minute-by-minute demonstration walkthrough for project 
 
 ### ⏱️ Minute 0:00 – 1:00: Problem & Architecture Introduction
 - **What to say**:
-  > *"Good morning. Today we present CropGuard, an AI-powered smart farming assistant built to detect and manage foliar crop diseases for Karnataka farmers across Tomato, Potato, Pepper, and Ragi.*
+  > *"Good morning. Today we present CropGuard, an AI-powered smart farming assistant built to detect and manage foliar crop diseases for Karnataka farmers across Tomato, Potato, and Pepper, with a text-based symptom assistant that also covers Ragi.*
   > *Most plant AI models suffer from three fatal flaws: they hallucinate when given non-leaf images, their confidence estimates are uncalibrated, and they ignore the local microclimate. CropGuard solves this by pairing crop-masked temperature-scaled inference with live Open-Meteo weather risk modeling."*
 - **What to show**:
   - Point out the clean UI layout, the language toggle in the sidebar (English / Kannada), and the crop/district selectors.

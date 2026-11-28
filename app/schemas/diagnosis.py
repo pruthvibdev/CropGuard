@@ -22,6 +22,10 @@ class DiagnosisResult(BaseModel):
     is_healthy: bool = Field(default=False, description="True if no disease detected")
     is_uncertain: bool = Field(default=False, description="True if top prediction is below abstain threshold")
     top_3: list[dict] = Field(default_factory=list, description="Top-3 predictions with calibrated probabilities")
+    demo_mode: bool = Field(
+        default=False,
+        description="True when the result is scripted because trained model weights are unavailable",
+    )
 
 
 class DiagnosisResponse(BaseModel):

@@ -2,7 +2,7 @@
 
 Early detection and prevention of crop diseases for Karnataka farmers using AI-powered image analysis and localized microclimate risk forecasting.
 
-Built as an engineering mini project based on SIH26131, focusing initially on Solanaceae crops (**Tomato**, **Potato**, **Pepper**) and **Ragi**.
+Built as an engineering mini project based on SIH26131. The image model currently covers Solanaceae crops (**Tomato**, **Potato**, **Pepper**); **Ragi** is supported through the text-based Symptom Assistant and is planned for a future image model.
 
 ---
 
@@ -101,6 +101,22 @@ Execute the comprehensive test suite (unit + integration):
 ```bash
 python -m pytest tests -v
 ```
+Tests use a throwaway SQLite database, so they never touch `cropguard.db`.
+
+### Model Weights & Demo Mode
+This repository does **not** bundle trained weights (`*.pth` is gitignored). Until you train a model:
+- the three images in `data/demo_images/` return a **clearly-labelled demo-mode** result (the dashboard shows a 🧪 caption);
+- any other image returns a safe **abstain** state instead of a guess.
+
+To enable real inference:
+```bash
+pip install -r requirements-ml.txt   # includes timm
+# then run the pipeline (needs data/raw/, see ml/DATA.md)
+python -m ml.data_prep
+python -m ml.train      # writes runs/exp1/best_model.pth + classes.json
+python -m ml.evaluate   # writes runs/eval1/evaluation_results.json
+```
+The service automatically loads `runs/exp1/best_model.pth` (or `models/best_model.pth`) plus the class list and calibration artifacts.
 
 ---
 
@@ -155,3 +171,5 @@ The following metrics are copied directly from the evaluation artifact [`models/
 > 2. **No validated farm data**: Zero real-world field imagery from operational farms in Karnataka was used during primary model training. Generalization to local smallholder field conditions has not been validated.
 > 3. **Kannada text not yet reviewed**: Translations in `kb/translations/kn.json` were generated using machine translation dictionaries and have **not yet been reviewed or validated by a certified Kannada agricultural linguist or extension officer**.
 > 4. **Thresholds not agronomist-approved**: Environmental humidity and temperature disease risk curves in `config/<crop>/risk_params.json` are based on general academic literature and have **not been officially approved by agronomists** at UAS Bangalore or ICAR for operational farm management.
+> 5. **Ragi image diagnosis is not implemented**: The trained image classifier covers Tomato, Potato, and Pepper only. Ragi blast is available in the text-based Symptom Assistant (`kb/diseases.json`), but there is no ragi image class in `models/metrics.json` or `config/class_map.json`.
+> 6. **Trained weights are not bundled**: `models/` ships the evaluation metrics but not `best_model.pth`. Until weights are trained and placed at `models/best_model.pth` (with `timm` installed), the API returns a clearly-labelled `demo_mode` result for the bundled demo images and a safe abstain state for everything else.

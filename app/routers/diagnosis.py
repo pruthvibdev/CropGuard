@@ -10,7 +10,6 @@ from app.models.diagnosis import DiagnosisRecord
 from app.schemas.diagnosis import DiagnosisResponse
 from app.services.advice_service import get_advice
 from app.services.disease_service import predict_disease
-from app.services.translate_service import translate
 from app.services.weather_service import get_weather
 from risk.scorer import calculate_risk_score, get_risk_level
 
@@ -76,7 +75,9 @@ async def diagnose_leaf(
     # 4. Anonymously persist in SQLite database (NO user identity, NO GPS)
     district_clean = region.strip() if region else None
     record = DiagnosisRecord(
-        image_path=f"uploads/{image.filename or 'leaf.jpg'}",
+        # Uploaded images are intentionally not persisted (farmer anonymity);
+        # only the original filename is kept as a non-identifying reference.
+        image_path=image.filename or "leaf.jpg",
         crop=crop,
         disease_name=diagnosis_result.disease_name or ("healthy" if diagnosis_result.is_healthy else "unknown"),
         confidence=diagnosis_result.confidence,

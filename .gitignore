@@ -6,8 +6,12 @@ __pycache__/
 *.db
 *.sqlite
 
-# Data (large files, datasets, user uploads)
-data/
+# Data (large files, datasets, user uploads) — keep the small demo images in git
+data/*
+!data/.gitkeep
+!data/demo_images/
+data/demo_images/*
+!data/demo_images/*.jpg
 
 # Model weights
 *.pt

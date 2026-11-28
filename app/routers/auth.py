@@ -8,13 +8,14 @@ Supports:
    for accessing surveillance data and diagnostic correction tools.
 """
 
-from fastapi import APIRouter, HTTPException, status
-from pydantic import BaseModel, Field
 from typing import Optional
 
-router = APIRouter(prefix="/api/auth", tags=["Authentication"])
+from fastapi import APIRouter, HTTPException, status
+from pydantic import BaseModel, Field
 
-OFFICER_DEFAULT_PIN = "karnataka_agri_2026"
+from app.config import get_settings
+
+router = APIRouter(prefix="/api/auth", tags=["Authentication"])
 
 
 class FarmerLoginRequest(BaseModel):
@@ -57,7 +58,7 @@ def login_farmer(payload: FarmerLoginRequest):
 @router.post("/officer-login", response_model=AuthResponse)
 def login_officer(payload: OfficerLoginRequest):
     """Authenticate an agricultural surveillance officer with a secure PIN."""
-    if payload.pin != OFFICER_DEFAULT_PIN and payload.pin != "1234":
+    if payload.pin != get_settings().officer_pin:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid Officer PIN / ಅಮಾನ್ಯ ಅಧಿಕಾರಿ ಪಿನ್",

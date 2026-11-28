@@ -86,11 +86,15 @@ def get_weather(region: str) -> WeatherResponse:
 
     try:
         data = fetch_open_meteo(lat, lon)
-        current = data.get("current", {})
-        temp = float(current.get("temperature_2m", 0.0))
-        humidity = float(current.get("relative_humidity_2m", 0.0))
-        precip = float(current.get("precipitation", 0.0))
-        wind_speed = float(current.get("wind_speed_10m", 0.0))
+        current = data.get("current") or {}
+        required = ("temperature_2m", "relative_humidity_2m", "precipitation", "wind_speed_10m")
+        missing = [key for key in required if current.get(key) is None]
+        if missing:
+            raise ValueError(f"Open-Meteo response missing required fields: {missing}")
+        temp = float(current["temperature_2m"])
+        humidity = float(current["relative_humidity_2m"])
+        precip = float(current["precipitation"])
+        wind_speed = float(current["wind_speed_10m"])
     except Exception as e:
         logger.error(f"Failed to fetch live weather from Open-Meteo for {region}: {e}")
         # Enforce strict requirement: Do not fabricate numbers

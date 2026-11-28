@@ -16,24 +16,33 @@ class Base(DeclarativeBase):
     pass
 
 
+_ENGINE = None
+_SESSION_FACTORY = None
+
+
 def get_engine():
-    """Create SQLAlchemy engine from settings."""
-    settings = get_settings()
-    # SQLite needs check_same_thread=False for FastAPI's threaded usage
-    connect_args = {}
-    if settings.database_url.startswith("sqlite"):
-        connect_args["check_same_thread"] = False
-    return create_engine(
-        settings.database_url,
-        connect_args=connect_args,
-        echo=settings.debug,
-    )
+    """Return the process-wide SQLAlchemy engine, creating it once."""
+    global _ENGINE
+    if _ENGINE is None:
+        settings = get_settings()
+        # SQLite needs check_same_thread=False for FastAPI's threaded usage
+        connect_args = {}
+        if settings.database_url.startswith("sqlite"):
+            connect_args["check_same_thread"] = False
+        _ENGINE = create_engine(
+            settings.database_url,
+            connect_args=connect_args,
+            echo=settings.debug,
+        )
+    return _ENGINE
 
 
 def get_session_factory():
-    """Create a session factory bound to the engine."""
-    engine = get_engine()
-    return sessionmaker(autocommit=False, autoflush=False, bind=engine)
+    """Return the process-wide session factory bound to the engine."""
+    global _SESSION_FACTORY
+    if _SESSION_FACTORY is None:
+        _SESSION_FACTORY = sessionmaker(autocommit=False, autoflush=False, bind=get_engine())
+    return _SESSION_FACTORY
 
 
 def get_db():
