@@ -319,11 +319,15 @@ def train_model(
         if all_targets
         else 0.0
     )
+    # sklearn derives the label set from y_true ∪ y_pred, so target_names must cover
+    # both, not just the labels that appear in y_true.
+    present_labels = sorted(set(all_targets) | set(all_preds))
     report = (
         classification_report(
             all_targets,
             all_preds,
-            target_names=[classes[i] for i in sorted(list(set(all_targets)))],
+            labels=present_labels,
+            target_names=[classes[i] for i in present_labels],
             output_dict=True,
             zero_division=0,
         )

@@ -69,8 +69,7 @@ STRINGS = {
     "symptom_assistant_sub": {"en": "Grounded agronomic guidance based on observed field symptoms without an image", "kn": "ಫೋಟೋ ಇಲ್ಲದೆಯೂ ರೋಗ ಲಕ್ಷಣಗಳನ್ನು ವಿವರಿಸಿ ಕೃಷಿ ವಿಜ್ಞಾನ ಸಲಹೆ ಪಡೆಯಿರಿ"},
     "describe_symptoms": {"en": "1. Describe Symptoms", "kn": "1. ರೋಗ ಲಕ್ಷಣಗಳನ್ನು ವಿವರಿಸಿ"},
     "sample_symptoms": {"en": "Sample Symptoms:", "kn": "ಮಾದರಿ ಲಕ್ಷಣಗಳು:"},
-    "type_own": {"en": "-- Type your own or speak below --", "kn": "-- ನಿಮ್ಮದೇ ಆದ ಲಕ್ಷಣಗಳನ್ನು ಬರೆಯಿರಿ ಅಥವಾ ಮಾತನಾಡಿ --"},
-    "voice_input_label": {"en": "🎙️ Speak to CropGuard (Voice Input):", "kn": "🎙️ ಧ್ವನಿ ಮೂಲಕ ಮಾತನಾಡಿ (ಕನ್ನಡ ಧ್ವನಿ ಇನ್‌ಪುಟ್):"},
+    "type_own": {"en": "-- Type your own below --", "kn": "-- ನಿಮ್ಮದೇ ಆದ ಲಕ್ಷಣಗಳನ್ನು ಬರೆಯಿರಿ --"},
     "symptoms_input_label": {"en": "What do you observe on the plant or leaves?:", "kn": "ಗಿಡ, ಎಲೆ ಅಥವಾ ಮಣ್ಣಿನಲ್ಲಿ ಏನು ಕಂಡುಬರುತ್ತಿದೆ?:"},
     "symptoms_placeholder": {"en": "e.g. Concentric rings with yellow margin on tomato leaves...", "kn": "ಉದಾ: ಎಲೆಗಳ ಮೇಲೆ ಕಪ್ಪು ಸುಟ್ಟ ಕಲೆಗಳು, ಉಂಗುರದಂತಹ ಚುಕ್ಕೆಗಳು..."},
     "consult_kb_btn": {"en": "🌱 Consult Symptom Knowledge Base", "kn": "🌱 ಸಲಹೆ ಪಡೆಯಿರಿ"},
@@ -175,11 +174,19 @@ st.markdown(ECO_CSS, unsafe_allow_html=True)
 
 
 def render_audio_speaker(text_to_speak: str, lang: str = "kn"):
-    """Render an in-browser Web Speech API audio button for spoken guidance with Kannada voice selection."""
+    """Render an in-browser Web Speech API audio button for spoken guidance with strict language voice selection."""
+    target_prefix = "kn" if lang == "kn" else "en"
     lang_code = "kn-IN" if lang == "kn" else "en-IN"
     btn_label = "🔊 ಧ್ವನಿಯಲ್ಲಿ ಆಲಿಸಿ (ಕನ್ನಡ ಧ್ವನಿ)" if lang == "kn" else "🔊 Listen Aloud (Voice Guidance)"
-    safe_text = text_to_speak.replace("'", " ").replace('"', " ").replace("\n", " ").replace("\r", " ")
-    
+    js_text = json.dumps(text_to_speak.replace("\n", " ").replace("\r", " "))
+    no_voice_msg = (
+        "⚠️ ಕನ್ನಡ ಧ್ವನಿ ಈ ಬ್ರೌಸರ್‌ನಲ್ಲಿ ಲಭ್ಯವಿಲ್ಲ (Install Kannada TTS or use Chrome/Edge)"
+        if lang == "kn"
+        else "⚠️ English voice not available in this browser"
+    )
+    speaking_msg = "ಧ್ವನಿ ಪ್ಲೇ ಆಗುತ್ತಿದೆ..." if lang == "kn" else "Speaking..."
+    done_msg = "ಧ್ವನಿ ಮುಕ್ತಾಯವಾಗಿದೆ ✓" if lang == "kn" else "Audio complete ✓"
+
     html_code = f"""
     <div style="margin: 10px 0;">
         <button id="speakBtn" style="
@@ -204,6 +211,54 @@ def render_audio_speaker(text_to_speak: str, lang: str = "kn"):
     <script>
         const btn = document.getElementById("speakBtn");
         const status = document.getElementById("speechStatus");
+        const targetPrefix = {json.dumps(target_prefix)};
+        const targetLangCode = {json.dumps(lang_code)};
+        const textToSpeak = {js_text};
+
+        function selectVoice(voices) {{
+            if (!voices || voices.length === 0) return null;
+            const norm = (v) => (v.lang || "").toLowerCase().replace("_", "-");
+            const exactLocale = targetLangCode.toLowerCase();
+            return (
+                voices.find(v => norm(v) === exactLocale) ||
+                voices.find(v => norm(v) === targetPrefix || norm(v).startsWith(targetPrefix + "-")) ||
+                (targetPrefix === "kn"
+                    ? voices.find(v => (v.name || "").toLowerCase().includes("kannada"))
+                    : null)
+            );
+        }}
+
+        function speakWithVoices(voices) {{
+            const matchedVoice = selectVoice(voices);
+            if (!matchedVoice) {{
+                status.innerText = (!voices || voices.length === 0)
+                    ? "⚠️ Browser voices still loading. Please click again."
+                    : {json.dumps(no_voice_msg)};
+                btn.style.background = "#2d6a4f";
+                return;
+            }}
+
+            const utterance = new SpeechSynthesisUtterance(textToSpeak);
+            utterance.lang = matchedVoice.lang;
+            utterance.voice = matchedVoice;
+            utterance.rate = 0.85; // slightly slower for clearer farmer understanding
+            utterance.pitch = 1.0;
+
+            utterance.onstart = () => {{
+                status.innerText = {json.dumps(speaking_msg)} + ` (${{matchedVoice.lang}})`;
+                btn.style.background = "#1b4332";
+            }};
+            utterance.onend = () => {{
+                status.innerText = {json.dumps(done_msg)};
+                btn.style.background = "#2d6a4f";
+            }};
+            utterance.onerror = () => {{
+                status.innerText = "Audio ready";
+                btn.style.background = "#2d6a4f";
+            }};
+
+            window.speechSynthesis.speak(utterance);
+        }}
 
         btn.addEventListener("click", () => {{
             if (!('speechSynthesis' in window)) {{
@@ -212,141 +267,27 @@ def render_audio_speaker(text_to_speak: str, lang: str = "kn"):
             }}
 
             window.speechSynthesis.cancel();
-            const utterance = new SpeechSynthesisUtterance("{safe_text}");
-            utterance.lang = "{lang_code}";
-            utterance.rate = 0.85; // slightly slower for clearer farmer understanding
-            utterance.pitch = 1.0;
-
-            // Search for available Kannada or Indian locale voice
-            const findAndSetVoice = () => {{
-                const voices = window.speechSynthesis.getVoices();
-                if (voices && voices.length > 0) {{
-                    // Look for Kannada voice first (kn, kn-IN)
-                    const knVoice = voices.find(v => v.lang.toLowerCase().replace('_', '-').startsWith("kn"));
-                    if (knVoice) {{
-                        utterance.voice = knVoice;
-                    }}
-                }}
-            }};
-            findAndSetVoice();
-            if (window.speechSynthesis.onvoiceschanged !== undefined) {{
-                window.speechSynthesis.onvoiceschanged = findAndSetVoice;
+            const voices = window.speechSynthesis.getVoices();
+            if (voices && voices.length > 0) {{
+                speakWithVoices(voices);
+                return;
             }}
 
-            utterance.onstart = () => {{
-                status.innerText = "{'ಧ್ವನಿ ಪ್ಲೇ ಆಗುತ್ತಿದೆ...' if lang == 'kn' else 'Speaking...'}";
-                btn.style.background = "#1b4332";
+            let spoken = false;
+            const triggerOnce = () => {{
+                if (spoken) return;
+                spoken = true;
+                window.speechSynthesis.removeEventListener("voiceschanged", triggerOnce);
+                speakWithVoices(window.speechSynthesis.getVoices());
             }};
-            utterance.onend = () => {{
-                status.innerText = "{'ಧ್ವನಿ ಮುಕ್ತಾಯವಾಗಿದೆ ✓' if lang == 'kn' else 'Audio complete ✓'}";
-                btn.style.background = "#2d6a4f";
-            }};
-            utterance.onerror = (e) => {{
-                status.innerText = "Audio ready";
-                btn.style.background = "#2d6a4f";
-            }};
-
-            window.speechSynthesis.speak(utterance);
+            window.speechSynthesis.addEventListener("voiceschanged", triggerOnce);
+            setTimeout(triggerOnce, 1000);
         }});
     </script>
     """
     components.html(html_code, height=60)
 
 
-def render_speech_recognizer(lang: str = "kn"):
-    """Render browser Web Speech API speech-to-text allowing farmers to talk to the app."""
-    lang_code = "kn-IN" if lang == "kn" else "en-IN"
-    btn_label = "🎙️ ಮಾತನಾಡಿ (ಕನ್ನಡ ಧ್ವನಿ ಇನ್‌ಪುಟ್ - Speak in Kannada)" if lang == "kn" else "🎙️ Speak Symptoms (Voice Input)"
-
-    html_code = f"""
-    <div style="margin: 12px 0 16px 0; background: #eaf4ec; padding: 12px; border-radius: 10px; border: 1px dashed #2d6a4f;">
-        <button id="recordBtn" type="button" style="
-            background: #2d6a4f;
-            color: #ffffff;
-            border: none;
-            padding: 9px 18px;
-            border-radius: 20px;
-            font-size: 14px;
-            font-weight: 600;
-            cursor: pointer;
-            box-shadow: 0 2px 6px rgba(0,0,0,0.15);
-            display: inline-flex;
-            align-items: center;
-            gap: 6px;
-        ">
-            {btn_label}
-        </button>
-        <span id="recordStatus" style="font-size: 13px; margin-left: 10px; color: #1b4332; font-weight: 500;">
-            {'ಮೈಕ್ ಒತ್ತಿ ರೋಗ ಲಕ್ಷಣಗಳನ್ನು ಮಾತನಾಡಿ' if lang == 'kn' else 'Click mic and speak observed symptoms'}
-        </span>
-        <div id="transcriptBox" style="margin-top: 8px; font-size: 14px; color: #1b4332; font-style: italic; min-height: 20px;"></div>
-    </div>
-
-    <script>
-        const rBtn = document.getElementById("recordBtn");
-        const rStatus = document.getElementById("recordStatus");
-        const tBox = document.getElementById("transcriptBox");
-
-        const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
-
-        if (!SpeechRec) {{
-            rStatus.innerText = "⚠️ Voice recording not supported in this browser. Please use Chrome/Edge.";
-            rBtn.disabled = true;
-            rBtn.style.opacity = "0.6";
-        }} else {{
-            const recognizer = new SpeechRec();
-            recognizer.continuous = false;
-            recognizer.interimResults = true;
-            recognizer.lang = "{lang_code}";
-
-            let isRecording = false;
-
-            rBtn.addEventListener("click", () => {{
-                if (isRecording) {{
-                    recognizer.stop();
-                    return;
-                }}
-                try {{
-                    recognizer.start();
-                    isRecording = true;
-                    rBtn.style.background = "#d90429";
-                    rBtn.innerText = "⏹️ ನಿಲ್ಲಿಸಿ (Stop Recording)";
-                    rStatus.innerText = "{'ಆಲಿಸಲಾಗುತ್ತಿದೆ... ಮಾತನಾಡಿ' if lang == 'kn' else 'Listening... please speak'}";
-                }} catch (e) {{
-                    rStatus.innerText = "Mic error: " + e.message;
-                }}
-            }});
-
-            recognizer.onresult = (event) => {{
-                let transcript = "";
-                for (let i = event.resultIndex; i < event.results.length; ++i) {{
-                    transcript += event.results[i][0].transcript;
-                }}
-                tBox.innerText = '🗣️ "' + transcript + '"';
-                
-                // Copy transcript to clipboard so farmer can paste with one touch
-                if (event.results[0].isFinal) {{
-                    navigator.clipboard.writeText(transcript).catch(() => {{}});
-                    rStatus.innerText = "{'ಮಾತು ದಾಖಲಾಗಿದೆ! ಕೆಳಗಿನ ಪೆಟ್ಟಿಗೆಯಲ್ಲಿ ನಕಲಿಸಿ ಪರೀಕ್ಷಿಸಿ' if lang == 'kn' else 'Voice captured! Copied to clipboard.'}";
-                }}
-            }};
-
-            recognizer.onend = () => {{
-                isRecording = false;
-                rBtn.style.background = "#2d6a4f";
-                rBtn.innerText = "{btn_label}";
-            }};
-
-            recognizer.onerror = (e) => {{
-                isRecording = false;
-                rBtn.style.background = "#2d6a4f";
-                rBtn.innerText = "{btn_label}";
-                rStatus.innerText = "Mic error / ಅನುಮತಿ ನಿರಾಕರಿಸಲಾಗಿದೆ";
-            }};
-        }}
-    </script>
-    """
-    components.html(html_code, height=120)
 def get_karnataka_districts():
     if DISTRICTS_FILE.exists():
         with open(DISTRICTS_FILE, "r", encoding="utf-8") as f:
@@ -722,10 +663,6 @@ elif "Symptom" in nav_choice or "ಸಹಾಯಕ" in nav_choice:
         ]
         sample_q = st.selectbox(t("sample_symptoms", lang_code), [t("type_own", lang_code)] + symptom_examples)
         default_val = "" if sample_q == t("type_own", lang_code) else sample_q
-
-        # Voice Input for Farmers (Speech Recognition in Kannada)
-        st.markdown(f"**{t('voice_input_label', lang_code)}**")
-        render_speech_recognizer(lang=lang_code)
 
         symptoms_input = st.text_area(
             t("symptoms_input_label", lang_code),

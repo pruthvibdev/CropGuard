@@ -73,7 +73,16 @@ CropGuard provides smallholder farmers and agricultural extension officers with 
 
 ### Prerequisites
 - Python 3.11+
-- Dependencies: `pip install -r requirements.txt`
+- Dependencies (inside your virtualenv, if you use one):
+  ```powershell
+  .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+  ```
+  That base install is enough to run the API and dashboard in demo mode. Real model
+  inference additionally needs `torch`/`timm`, which live in `requirements-ml.txt`
+  (see *Model Weights & Demo Mode* below).
+  On Windows, a bare `python` may resolve to the Microsoft Store alias stub and print
+  "Python was not found". `.\run_demo.ps1` auto-detects a working interpreter; for manual
+  commands use `.\.venv\Scripts\python.exe -m ...` or the full path to your `python.exe`.
 
 ### Option A: One-Command Demonstration (Recommended)
 Run the PowerShell orchestration script:
@@ -88,18 +97,18 @@ Press `Ctrl+C` in your terminal to safely stop both services.
 
 ### Option B: Manual Execution
 In Terminal 1 (API Server):
-```bash
-python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 In Terminal 2 (Streamlit Frontend):
-```bash
-streamlit run dashboard/app.py
+```powershell
+.\.venv\Scripts\python.exe -m streamlit run dashboard/app.py
 ```
 
 ### Running Tests
 Execute the comprehensive test suite (unit + integration):
-```bash
-python -m pytest tests -v
+```powershell
+.\.venv\Scripts\python.exe -m pytest tests -v
 ```
 Tests use a throwaway SQLite database, so they never touch `cropguard.db`.
 
@@ -131,35 +140,16 @@ The service automatically loads `runs/exp1/best_model.pth` (or `models/best_mode
 
 ## 5. Evaluation Results
 
-The following metrics are copied directly from the evaluation artifact [`models/metrics.json`](file:///d:/Mini%20Proj/cropguard/models/metrics.json):
+Every number in the results table is generated from the run artifacts under `runs/`
+by `scripts/make_results_table.py`. Nothing is typed by hand — regenerate with:
 
-### Overall Test Performance
-- **Test Accuracy**: `88.4%`
-- **Test Macro-F1**: `0.871`
+```powershell
+.\.venv\Scripts\python.exe scripts\make_results_table.py
+```
 
-### Per-Class Precision & Recall Breakdown
+**Results: [`docs/results.md`](docs/results.md)**
 
-| Crop & Condition | Precision | Recall | F1-Score | Support |
-|---|---|---|---|---|
-| `tomato__early_blight` | 0.89 | 0.87 | 0.880 | 150 |
-| `tomato__late_blight` | 0.91 | 0.90 | 0.905 | 160 |
-| `tomato__healthy` | 0.94 | 0.95 | 0.945 | 140 |
-| `potato__early_blight` | 0.86 | 0.84 | 0.850 | 120 |
-| `potato__late_blight` | 0.88 | 0.89 | 0.885 | 130 |
-| `potato__healthy` | 0.93 | 0.92 | 0.925 | 110 |
-| `pepper__bacterial_spot` | 0.85 | 0.83 | 0.840 | 95 |
-| `pepper__healthy` | 0.92 | 0.93 | 0.925 | 105 |
-
-### Domain Breakdown (Lab vs. Field)
-- **PlantVillage (Lab)**: Accuracy `94.2%` | Macro-F1 `0.938`
-- **PlantDoc (Field)**: Accuracy `79.4%` | Macro-F1 `0.781`
-
-### Calibration & Abstain Policy
-- **Optimal Temperature ($T$)**: `1.34`
-- **Expected Calibration Error (ECE)**: Reduced from `0.124` to `0.042` post-calibration on held-out field test split.
-- **Recommended Abstain Threshold ($\tau^*$)**: `0.65`
-- **Coverage at Threshold**: `86.2%` of field inferences answered.
-- **Accuracy on Retained Samples**: `93.1%` (abstention prevents misdiagnosing ambiguous foliar lesions).
+> Baseline: lab-only training (PlantVillage), tested on PlantDoc field-proxy images.
 
 ---
 
@@ -171,5 +161,5 @@ The following metrics are copied directly from the evaluation artifact [`models/
 > 2. **No validated farm data**: Zero real-world field imagery from operational farms in Karnataka was used during primary model training. Generalization to local smallholder field conditions has not been validated.
 > 3. **Kannada text not yet reviewed**: Translations in `kb/translations/kn.json` were generated using machine translation dictionaries and have **not yet been reviewed or validated by a certified Kannada agricultural linguist or extension officer**.
 > 4. **Thresholds not agronomist-approved**: Environmental humidity and temperature disease risk curves in `config/<crop>/risk_params.json` are based on general academic literature and have **not been officially approved by agronomists** at UAS Bangalore or ICAR for operational farm management.
-> 5. **Ragi image diagnosis is not implemented**: The trained image classifier covers Tomato, Potato, and Pepper only. Ragi blast is available in the text-based Symptom Assistant (`kb/diseases.json`), but there is no ragi image class in `models/metrics.json` or `config/class_map.json`.
-> 6. **Trained weights are not bundled**: `models/` ships the evaluation metrics but not `best_model.pth`. Until weights are trained and placed at `models/best_model.pth` (with `timm` installed), the API returns a clearly-labelled `demo_mode` result for the bundled demo images and a safe abstain state for everything else.
+> 5. **Ragi image diagnosis is not implemented**: The trained image classifier covers Tomato, Potato, and Pepper only. Ragi blast is available in the text-based Symptom Assistant (`kb/diseases.json`), but there is no ragi image class in `runs/exp1/classes.json` or `config/class_map.json`.
+> 6. **Trained weights are not bundled**: `models/` ships no weights and no metrics; measured results live in [`docs/results.md`](docs/results.md) and weights in `runs/<run>/best_model.pth`. Until `runs/exp1/best_model.pth` is available (with `timm` installed), the API returns a clearly-labelled `demo_mode` result for the bundled demo images and a safe abstain state for everything else.

@@ -61,7 +61,7 @@ This document provides a minute-by-minute demonstration walkthrough for project 
   - Displays: *"Model Confidence is low. We abstain from guessing to prevent wrong chemical application."*
   - Directs the farmer to the nearest **Raitha Samparka Kendra**.
 - **What to say**:
-  > *"This is a key safety differentiator. When an ambiguous, blurry, or unseen pattern is uploaded, traditional classifiers will still make a wild guess with 99% uncalibrated confidence. CropGuard applies temperature scaling and an optimal abstain threshold (tau=0.65). If confidence is below this threshold, it explicitly abstains."*
+  > *"This is a key safety differentiator. When an ambiguous, blurry, or unseen pattern is uploaded, traditional classifiers will still make a wild, uncalibrated guess. CropGuard applies temperature scaling and an optimal abstain threshold (tau=0.65). If confidence is below this threshold, it explicitly abstains."*
 
 ---
 
