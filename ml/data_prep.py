@@ -10,8 +10,13 @@ Optimized Pipeline:
 4. Vectorized field-only clustering:
    - Pairwise distance computed ONLY among remaining field images.
    - Lab-vs-lab clustering is skipped.
-5. Strict group-aware partitioning:
-   - Val and test contain ONLY field images.
+5. Mode-independent, stratified field partition:
+   - Field supergroups (plots + near-duplicate clusters) are split ONCE per
+     seed, stratified by (crop, disease), into test (30%), val (20%) and a
+     training pool (50%).
+   - lab_to_field: train = lab only; pool images are held out of everything.
+   - mixed: train = lab + the pool.
+   - Val and test are therefore identical across modes for a given seed.
    - Supergroups (plots + near-duplicate clusters) never split across partitions.
    - Requires every class to have at least 1 val and 1 test image (warns loudly otherwise).
 6. Comprehensive metric logging to data/processed/prep_report.json.
@@ -22,6 +27,8 @@ import hashlib
 import json
 import logging
 import os
+import random
+from collections import Counter
 from pathlib import Path
 from typing import Dict, List, Set, Tuple
 
@@ -191,54 +198,66 @@ def filter_and_cluster_perceptual(
     return combined, dropped_cross_domain, num_clusters
 
 
-def split_groups(
-    groups: List[str],
-    train_ratio: float,
-    val_ratio: float,
-    seed: int,
+FIELD_TEST_RATIO = 0.30
+FIELD_VAL_RATIO = 0.20
+
+
+def allocate_group_counts(n: int) -> Tuple[int, int]:
+    """Return (n_test, n_val) for a stratum of n supergroups.
+
+    Two groups is the minimum that can supply both a val and a test image; a
+    single group can only join the pool.
+    """
+    if n < 2:
+        return 0, 0
+    n_test = max(1, int(round(n * FIELD_TEST_RATIO)))
+    n_val = max(1, int(round(n * FIELD_VAL_RATIO)))
+    if n_test + n_val > n:
+        n_val = n - n_test
+    return n_test, n_val
+
+
+def partition_field_groups(
+    class_of_group: Dict[str, str], seed: int
 ) -> Tuple[Set[str], Set[str], Set[str]]:
-    """Deterministically partition group IDs into train, val, and test disjoint sets."""
-    import random
+    """Split field supergroups once per seed, stratified by (crop, disease).
 
-    rng = random.Random(seed)
-    unique_groups = sorted(list(set(groups)))
-    rng.shuffle(unique_groups)
+    Each stratum is shuffled with its own RNG, so adding a class never perturbs
+    the partition of another one. Returns (val_groups, test_groups, pool_groups).
+    """
+    strata: Dict[str, List[str]] = {}
+    for group, full_class in class_of_group.items():
+        strata.setdefault(full_class, []).append(group)
 
-    n = len(unique_groups)
-    if n == 0:
-        return set(), set(), set()
-    if n == 1:
-        return set(), set(unique_groups), set()
+    val_groups: Set[str] = set()
+    test_groups: Set[str] = set()
+    pool_groups: Set[str] = set()
+    for full_class in sorted(strata):
+        ordered = sorted(strata[full_class])
+        random.Random(f"{seed}:{full_class}").shuffle(ordered)
+        n_test, n_val = allocate_group_counts(len(ordered))
+        test_groups.update(ordered[:n_test])
+        val_groups.update(ordered[n_test : n_test + n_val])
+        pool_groups.update(ordered[n_test + n_val :])
 
-    n_train = int(n * train_ratio)
-    n_val = int(n * val_ratio)
-    if n_val == 0 and n > 1:
-        n_val = 1
-    if (n_train + n_val) >= n:
-        n_train = max(0, n - n_val - 1)
-
-    train_set = set(unique_groups[:n_train])
-    val_set = set(unique_groups[n_train : n_train + n_val])
-    test_set = set(unique_groups[n_train + n_val :])
-
-    if not test_set and n >= 2:
-        if val_set:
-            last = sorted(list(val_set))[-1]
-            val_set.remove(last)
-            test_set.add(last)
-
-    return train_set, val_set, test_set
+    return val_groups, test_groups, pool_groups
 
 
 def assign_splits(records: List[Dict], mode: str, seed: int = 42) -> List[Dict]:
     """
     Assign samples to train, val, test splits.
-    Constraint:
-    - Val and Test contain ONLY field-domain images in BOTH modes.
-    - lab_to_field: train = lab only; val & test = field split by plot/cluster.
-    - mixed: train = lab + subset of field plots; val & test = remaining field plots.
-    - Connected near-duplicate clusters must never be split across different partitions.
+
+    The field partition is computed once per seed and is independent of mode:
+    - val & test: the same field supergroups in both modes.
+    - lab_to_field: train = lab only; unused field supergroups are "pool".
+    - mixed: train = lab + pool.
+    - Connected plot/near-duplicate supergroups never split across partitions.
     """
+    if mode not in ("lab_to_field", "mixed"):
+        raise ValueError(
+            f"Unsupported mode: {mode}. Must be 'lab_to_field' or 'mixed'."
+        )
+
     parent: Dict[str, str] = {}
 
     def get_parent(item: str) -> str:
@@ -266,34 +285,29 @@ def assign_splits(records: List[Dict], mode: str, seed: int = 42) -> List[Dict]:
     lab_records = [r for r in records if r["domain"] == "lab"]
     field_records = [r for r in records if r["domain"] == "field"]
 
-    for r in lab_records:
-        r["split"] = "train"
+    class_counts: Dict[str, Counter] = {}
+    for rec in field_records:
+        full_class = f"{rec['crop']}__{rec['disease']}"
+        class_counts.setdefault(rec["supergroup"], Counter())[full_class] += 1
+    class_of_group = {
+        group: sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))[0][0]
+        for group, counts in class_counts.items()
+    }
 
-    field_supergroups = list({r["supergroup"] for r in field_records})
+    val_groups, test_groups, _ = partition_field_groups(class_of_group, seed=seed)
 
-    if mode == "lab_to_field":
-        _, val_groups, test_groups = split_groups(
-            field_supergroups, train_ratio=0.0, val_ratio=0.5, seed=seed
-        )
-        for r in field_records:
-            if r["supergroup"] in val_groups:
-                r["split"] = "val"
-            else:
-                r["split"] = "test"
+    for rec in lab_records:
+        rec["split"] = "train"
 
-    elif mode == "mixed":
-        train_fg, val_fg, test_fg = split_groups(
-            field_supergroups, train_ratio=0.5, val_ratio=0.25, seed=seed
-        )
-        for r in field_records:
-            if r["supergroup"] in train_fg:
-                r["split"] = "train"
-            elif r["supergroup"] in val_fg:
-                r["split"] = "val"
-            else:
-                r["split"] = "test"
-    else:
-        raise ValueError(f"Unsupported mode: {mode}. Must be 'lab_to_field' or 'mixed'.")
+    for rec in field_records:
+        if rec["supergroup"] in val_groups:
+            rec["split"] = "val"
+        elif rec["supergroup"] in test_groups:
+            rec["split"] = "test"
+        elif mode == "mixed":
+            rec["split"] = "train"
+        else:
+            rec["split"] = "pool"
 
     return records
 

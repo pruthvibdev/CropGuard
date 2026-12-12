@@ -125,7 +125,7 @@ python -m ml.data_prep
 python -m ml.train      # writes runs/exp1/best_model.pth + classes.json
 python -m ml.evaluate   # writes runs/eval1/evaluation_results.json
 ```
-The service automatically loads `runs/exp1/best_model.pth` (or `models/best_model.pth`) plus the class list and calibration artifacts.
+By default the service serves `runs/exp1` and locates its evaluation by `run.name` (currently `runs/eval1/evaluation_results.json`); set `CROPGUARD_RUN=exp2` to serve another run. Temperature and the abstain threshold are read from that evaluation file — there is no built-in fallback, so a run without one is rejected with HTTP 503. The crop list comes from that run's `classes.json`; an unsupported crop is rejected with HTTP 400 and an explicit message.
 
 ---
 

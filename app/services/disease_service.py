@@ -2,14 +2,18 @@
 Disease detection and ML inference service.
 
 Features:
-- Loads model weights (models/best_model.pth or ml/weights/best_model.pth),
-  class labels (models/classes.json), and calibration metadata (models/calibration.json) ONCE at startup.
+- Loads one training run's artifacts (``runs/<CROPGUARD_RUN>/``): model weights,
+  class labels, and the matching ``evaluation_results.json`` (found by
+  ``run.name``, even when the evaluation lives in a different directory).
 - CPU only execution.
 - Masks output logits strictly to the requested crop's classes.
 - Applies temperature scaling.
 - Returns top-3 predictions with calibrated probabilities.
-- Abstain policy: If top probability is below the saved threshold (default 0.65),
-  marks is_uncertain=True and advises consulting the local Raitha Samparka Kendra.
+- Abstain policy: if the top probability is below the threshold recorded in that
+  run's evaluation, marks is_uncertain=True and advises consulting the local
+  Raitha Samparka Kendra.
+- Refuses to guess: a missing calibration artifact or an unsupported crop is an
+  explicit error, never a silent abstention.
 """
 
 import io
@@ -21,6 +25,7 @@ from typing import Dict, List, Optional, Tuple
 import numpy as np
 from PIL import Image
 
+from app.config import get_settings
 from app.schemas.diagnosis import DiagnosisResult
 
 try:
@@ -41,30 +46,16 @@ logger = logging.getLogger("CropGuard.DiseaseService")
 # Global in-memory model cache
 _LOADED_MODEL = None
 _LOADED_CLASSES: List[str] = []
-_LOADED_TEMPERATURE: float = 1.0
-_LOADED_THRESHOLD: float = 0.65
+_LOADED_TEMPERATURE: Optional[float] = None
+_LOADED_THRESHOLD: Optional[float] = None
+_LOADED_RUN: str = ""
+_LOADED_MODE: str = "unknown"
+_CALIBRATION_SOURCE: Optional[Path] = None
 _INITIALIZED: bool = False
 
-DEFAULT_MODEL_PATHS = [
-    Path("models/best_model.pth"),
-    Path("ml/weights/best_model.pth"),
-    Path("runs/exp1/best_model.pth"),
-]
-
-DEFAULT_CALIBRATION_PATHS = [
-    Path("models/calibration.json"),
-    Path("runs/eval1/evaluation_results.json"),
-    Path("runs/exp1/metrics.json"),
-]
-
-DEFAULT_CLASSES_PATHS = [
-    Path("models/classes.json"),
-    Path("runs/exp1/classes.json"),
-    Path("runs/eval1/classes.json"),
-    Path("config/classes.json"),
-]
-
-# Canonical classes if not present on disk
+# Canonical classes if no classes file is present on disk. These mirror the 15
+# classes in runs/exp1/classes.json; ragi is intentionally absent because the
+# trained model does not support it.
 FALLBACK_CLASSES = [
     "tomato__bacterial_spot",
     "tomato__early_blight",
@@ -78,81 +69,188 @@ FALLBACK_CLASSES = [
     "potato__healthy",
     "pepper__bacterial_spot",
     "pepper__healthy",
-    "ragi__blast",
-    "ragi__brown_spot",
-    "ragi__healthy",
 ]
 
 
+class UnsupportedCropError(ValueError):
+    """Raised when the requested crop has no classes in the loaded model."""
+
+    def __init__(self, crop: str, supported: List[str]):
+        self.crop = crop
+        self.supported = supported
+        super().__init__(
+            f"Crop '{crop}' is not supported by the current model. "
+            f"Supported crops: {', '.join(supported)}."
+        )
+
+
+class CalibrationUnavailableError(RuntimeError):
+    """Raised when the selected run has no usable calibration artifact."""
+
+
+def _first_existing(paths: List[Path]) -> Optional[Path]:
+    for path in paths:
+        if path.is_file():
+            return path
+    return None
+
+
+def _read_json(path: Optional[Path]):
+    if path is None or not path.is_file():
+        return None
+    try:
+        with path.open("r", encoding="utf-8") as handle:
+            return json.load(handle)
+    except Exception as exc:
+        logger.warning(f"Could not read {path}: {exc}")
+        return None
+
+
+def parse_calibration(data: dict) -> Tuple[Optional[float], Optional[float]]:
+    """Return (temperature, threshold) recorded in an evaluation artifact.
+
+    Both values must be present; there is deliberately no default.
+    """
+    if not isinstance(data, dict):
+        return None, None
+    calibration = data.get("calibration") or {}
+    policy = data.get("abstain_policy") or {}
+    temperature = calibration.get("temperature", data.get("temperature"))
+    threshold = policy.get("recommended_threshold", data.get("recommended_threshold"))
+    if temperature is None or threshold is None:
+        return None, None
+    return float(temperature), float(threshold)
+
+
+def find_run_evaluation(
+    run_name: str, runs_dir: Path = Path("runs")
+) -> Tuple[Optional[Path], dict]:
+    """Find the evaluation artifact whose ``run.name`` names this training run.
+
+    Evaluation may live outside the training directory (exp1 -> runs/eval1), so
+    every evaluation file is checked by its recorded run name.
+    """
+    for path in sorted(runs_dir.glob("*/evaluation_results.json")):
+        data = _read_json(path)
+        if isinstance(data, dict) and (data.get("run") or {}).get("name") == run_name:
+            return path, data
+
+    direct = runs_dir / run_name / "evaluation_results.json"
+    data = _read_json(direct)
+    if isinstance(data, dict):
+        return direct, data
+    return None, {}
+
+
+def resolve_run_artifacts(
+    run_name: str,
+    runs_dir: Path = Path("runs"),
+    models_dir: Path = Path("models"),
+    weights_dir: Path = Path("ml/weights"),
+) -> dict:
+    """Resolve every artifact needed for one training run."""
+    run_dir = runs_dir / run_name
+    evaluation_path, evaluation_data = find_run_evaluation(run_name, runs_dir)
+    return {
+        "run": run_name,
+        "run_dir": run_dir,
+        "classes": _first_existing(
+            [run_dir / "classes.json", models_dir / "classes.json"]
+        ),
+        "model": _first_existing(
+            [
+                run_dir / "best_model.pth",
+                models_dir / "best_model.pth",
+                weights_dir / "best_model.pth",
+            ]
+        ),
+        "evaluation": evaluation_path,
+        "evaluation_data": evaluation_data,
+        "run_args": _read_json(run_dir / "run_args.json") or {},
+    }
+
+
+def supported_crops(class_names: Optional[List[str]] = None) -> List[str]:
+    """Crop prefixes present in the loaded model's class list."""
+    names = _LOADED_CLASSES if class_names is None else class_names
+    return sorted({name.split("__", 1)[0].lower() for name in names if "__" in name})
+
+
 def load_model_and_calibration():
-    """Load model, temperature, threshold, and class list once into memory."""
-    global _LOADED_MODEL, _LOADED_CLASSES, _LOADED_TEMPERATURE, _LOADED_THRESHOLD, _INITIALIZED
+    """Load one run's classes, calibration, and weights once into memory."""
+    global _LOADED_MODEL, _LOADED_CLASSES, _LOADED_TEMPERATURE, _LOADED_THRESHOLD
+    global _LOADED_RUN, _LOADED_MODE, _CALIBRATION_SOURCE, _INITIALIZED
 
     if _INITIALIZED:
         return
 
     _INITIALIZED = True
 
-    # 1. Load Calibration & Threshold. Some artifacts also embed the class list;
-    # merge across files so a training run's classes and an eval run's temperature
-    # can come from different artifacts.
-    classes_from_calibration: List[str] = []
-    calibration_loaded = False
-    for p in DEFAULT_CALIBRATION_PATHS:
-        if not p.exists():
-            continue
-        try:
-            with open(p, "r", encoding="utf-8") as f:
-                calib_data = json.load(f)
+    run_name = get_settings().cropguard_run.strip() or "exp1"
+    artifacts = resolve_run_artifacts(run_name)
+    _LOADED_RUN = run_name
+    _LOADED_MODE = str(artifacts["run_args"].get("mode", "unknown"))
 
-            if not calibration_loaded:
-                if "calibration" in calib_data:
-                    _LOADED_TEMPERATURE = float(calib_data["calibration"].get("temperature", 1.0))
-                elif "temperature" in calib_data:
-                    _LOADED_TEMPERATURE = float(calib_data.get("temperature", 1.0))
-
-                if "abstain_policy" in calib_data:
-                    _LOADED_THRESHOLD = float(calib_data["abstain_policy"].get("recommended_threshold", 0.65))
-                elif "recommended_threshold" in calib_data:
-                    _LOADED_THRESHOLD = float(calib_data.get("recommended_threshold", 0.65))
-                calibration_loaded = True
-
-            embedded = calib_data.get("classes")
-            if isinstance(embedded, list) and embedded and not classes_from_calibration:
-                classes_from_calibration = embedded
-        except Exception as e:
-            logger.warning(f"Could not read calibration from {p}: {e}")
-
-    # 2. Load class list: explicit classes file wins, then calibration artifact, then fallback
-    for p in DEFAULT_CLASSES_PATHS:
-        if p.exists():
-            try:
-                with open(p, "r", encoding="utf-8") as f:
-                    loaded_classes = json.load(f)
-                if isinstance(loaded_classes, list) and loaded_classes:
-                    _LOADED_CLASSES = loaded_classes
-                    break
-            except Exception as e:
-                logger.warning(f"Could not load classes from {p}: {e}")
+    # 1. Class list: selected run -> shared models dir -> calibration -> fallback
+    loaded_classes = _read_json(artifacts["classes"])
+    if isinstance(loaded_classes, list) and loaded_classes:
+        _LOADED_CLASSES = [str(name) for name in loaded_classes]
 
     if not _LOADED_CLASSES:
-        _LOADED_CLASSES = classes_from_calibration or FALLBACK_CLASSES
+        embedded = artifacts["evaluation_data"].get("classes")
+        if isinstance(embedded, list) and embedded:
+            _LOADED_CLASSES = [str(name) for name in embedded]
+
+    if not _LOADED_CLASSES:
+        _LOADED_CLASSES = list(FALLBACK_CLASSES)
+
+    # 2. Calibration: only from the selected run's evaluation artifact
+    temperature, threshold = parse_calibration(artifacts["evaluation_data"])
+    if temperature is None or threshold is None:
+        _LOADED_TEMPERATURE = None
+        _LOADED_THRESHOLD = None
+        _CALIBRATION_SOURCE = None
+        logger.error(
+            "No calibration found for run '%s' (no evaluation_results.json with "
+            "run.name='%s' carrying a temperature and recommended threshold). "
+            "Diagnoses will be rejected instead of guessing a threshold.",
+            run_name,
+            run_name,
+        )
+    else:
+        _LOADED_TEMPERATURE = temperature
+        _LOADED_THRESHOLD = threshold
+        _CALIBRATION_SOURCE = artifacts["evaluation"]
+        logger.info(
+            "Calibration for run '%s': temperature=%.4f threshold=%.4f from %s",
+            run_name,
+            temperature,
+            threshold,
+            artifacts["evaluation"],
+        )
 
     # 3. Load Model Weights (CPU only) — requires both torch and timm
     if torch is not None and timm is not None:
-        for p in DEFAULT_MODEL_PATHS:
-            if p.exists():
-                try:
-                    num_classes = len(_LOADED_CLASSES)
-                    model = timm.create_model("efficientnet_b0", pretrained=False, num_classes=num_classes)
-                    state = torch.load(p, map_location=torch.device("cpu"))
-                    model.load_state_dict(state)
-                    model.eval()
-                    _LOADED_MODEL = model
-                    logger.info(f"Loaded ML model from {p} with {_LOADED_TEMPERATURE} temp on CPU")
-                    break
-                except Exception as e:
-                    logger.error(f"Error loading model weights from {p}: {e}")
+        model_path = artifacts["model"]
+        if model_path is None:
+            logger.error("No model weights found for run '%s'", run_name)
+        else:
+            try:
+                num_classes = len(_LOADED_CLASSES)
+                model = timm.create_model(
+                    "efficientnet_b0", pretrained=False, num_classes=num_classes
+                )
+                state = torch.load(model_path, map_location=torch.device("cpu"))
+                model.load_state_dict(state)
+                model.eval()
+                _LOADED_MODEL = model
+                logger.info(
+                    "Loaded ML model from %s with %s temp on CPU",
+                    model_path,
+                    _LOADED_TEMPERATURE,
+                )
+            except Exception as e:
+                logger.error(f"Error loading model weights from {model_path}: {e}")
     else:
         logger.warning(
             "Real inference disabled (torch available=%s, timm available=%s); "
@@ -160,6 +258,21 @@ def load_model_and_calibration():
             torch is not None,
             timm is not None,
         )
+
+
+def model_info() -> Dict:
+    """Metadata about the selected run, for the dashboard footer and crop list."""
+    load_model_and_calibration()
+    return {
+        "run": _LOADED_RUN,
+        "mode": _LOADED_MODE,
+        "temperature": _LOADED_TEMPERATURE,
+        "threshold": _LOADED_THRESHOLD,
+        "calibration_source": str(_CALIBRATION_SOURCE) if _CALIBRATION_SOURCE else None,
+        "supported_crops": supported_crops(),
+        "model_loaded": _LOADED_MODEL is not None,
+        "demo_mode": _LOADED_MODEL is None,
+    }
 
 
 def mask_logits_for_crop(logits: np.ndarray, crop: str, class_names: List[str]) -> np.ndarray:
@@ -305,14 +418,31 @@ def _demo_result(case_name: str) -> DiagnosisResult:
 
 def predict_disease(image_bytes: bytes, crop: str = "tomato") -> DiagnosisResult:
     """
-    Analyze leaf photo with crop masking, temperature calibration, top-3 outputs, and abstention.
+    Analyze a leaf photo with crop masking, temperature calibration, top-3
+    outputs, and abstention.
+
+    Raises UnsupportedCropError when the crop has no classes in the loaded model,
+    and CalibrationUnavailableError when the selected run has no calibration
+    artifact (never silently abstains in place of either).
     """
     load_model_and_calibration()
 
     classes = _LOADED_CLASSES
+    crop_lower = crop.lower().strip()
+
+    supported = supported_crops(classes)
+    if crop_lower not in supported:
+        raise UnsupportedCropError(crop_lower, supported)
+
+    if _LOADED_TEMPERATURE is None or _LOADED_THRESHOLD is None:
+        raise CalibrationUnavailableError(
+            f"No calibration artifact available for run '{_LOADED_RUN}'. "
+            "A temperature and abstain threshold recorded by ml/evaluate.py "
+            "are required."
+        )
+
     temperature = _LOADED_TEMPERATURE
     threshold = _LOADED_THRESHOLD
-    crop_lower = crop.lower().strip()
 
     # If PyTorch model is loaded, execute live inference
     if _LOADED_MODEL is not None and torch is not None:

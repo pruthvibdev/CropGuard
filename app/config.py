@@ -7,6 +7,7 @@ All secrets come from .env — never hardcoded.
 
 from functools import lru_cache
 from typing import Any
+
 from pydantic import field_validator
 from pydantic_settings import BaseSettings
 
@@ -46,7 +47,9 @@ class Settings(BaseSettings):
 
     # ML Model
     model_path: str = "ml/weights/best_model.pth"
-    model_confidence_threshold: float = 0.6
+    # Training run whose artifacts (classes, weights, evaluation) drive inference.
+    # Override with the CROPGUARD_RUN environment variable.
+    cropguard_run: str = "exp1"
 
     model_config = {
         "env_file": ".env",

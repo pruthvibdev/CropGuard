@@ -2,14 +2,18 @@
 Diagnosis endpoints for disease and pest detection.
 """
 
-from fastapi import APIRouter, Depends, File, Form, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models.diagnosis import DiagnosisRecord
 from app.schemas.diagnosis import DiagnosisResponse
 from app.services.advice_service import get_advice
-from app.services.disease_service import predict_disease
+from app.services.disease_service import (
+    CalibrationUnavailableError,
+    UnsupportedCropError,
+    predict_disease,
+)
 from app.services.weather_service import get_weather
 from risk.scorer import calculate_risk_score, get_risk_level
 
@@ -29,7 +33,12 @@ async def diagnose_leaf(
     Stores record anonymously in SQLite (crop, disease, confidence, district, uncertain flag, timestamp).
     """
     image_bytes = await image.read()
-    diagnosis_result = predict_disease(image_bytes, crop=crop)
+    try:
+        diagnosis_result = predict_disease(image_bytes, crop=crop)
+    except UnsupportedCropError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except CalibrationUnavailableError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
     # 1. Fetch weather context if region is provided (gracefully fallback if weather API fails)
     humidity = 65.0

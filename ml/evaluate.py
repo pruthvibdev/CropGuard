@@ -32,25 +32,12 @@ except ImportError:
     nn.Module = object
 
 try:
-    from sklearn.metrics import accuracy_score, classification_report, recall_score
+    from sklearn.metrics import accuracy_score, classification_report
 except ImportError:
     def accuracy_score(y_true, y_pred):
         y_true = np.asarray(y_true)
         y_pred = np.asarray(y_pred)
         return float(np.mean(y_true == y_pred)) if len(y_true) > 0 else 0.0
-
-    def recall_score(y_true, y_pred, average=None, zero_division=0):
-        y_true = np.asarray(y_true)
-        y_pred = np.asarray(y_pred)
-        classes = np.unique(y_true)
-        recalls = []
-        for c in classes:
-            c_mask = y_true == c
-            if np.sum(c_mask) == 0:
-                recalls.append(0.0)
-            else:
-                recalls.append(float(np.mean(y_pred[c_mask] == c)))
-        return np.array(recalls)
 
     classification_report = None
 
@@ -119,6 +106,110 @@ def compute_ece(probs: np.ndarray, labels: np.ndarray, n_bins: int = 10) -> floa
             ece += (bin_size / n) * np.abs(bin_acc - bin_conf)
 
     return float(ece)
+
+
+def per_class_at_threshold(
+    probs: np.ndarray,
+    y_true: np.ndarray,
+    class_names: List[str],
+    threshold: float,
+) -> Dict[str, Dict]:
+    """Precision/recall per class among samples retained at the abstain threshold.
+
+    Abstentions are excluded from the precision denominator but count as misses
+    for recall, so a class cannot look good by refusing to answer.
+    """
+    report: Dict[str, Dict] = {}
+    if len(y_true) == 0:
+        return report
+
+    confidences = np.max(probs, axis=1)
+    predictions = np.argmax(probs, axis=1)
+    retained = confidences >= threshold
+
+    for idx, name in enumerate(class_names):
+        support = int(np.sum(y_true == idx))
+        predicted = int(np.sum(retained & (predictions == idx)))
+        correct = int(np.sum(retained & (predictions == idx) & (y_true == idx)))
+        report[name] = {
+            "support": support,
+            "predicted": predicted,
+            "correct": correct,
+            "precision": float(correct / predicted) if predicted else None,
+            "recall": float(correct / support) if support else None,
+            "abstained": int(np.sum(~retained & (y_true == idx))),
+        }
+    return report
+
+
+def _rate(cases: int, total: int):
+    return float(cases / total) if total else None
+
+
+def _group_report(
+    mask: np.ndarray, denominator: np.ndarray, crops: List[str], threshold: float
+) -> Dict:
+    """Group a boolean error mask over its per-crop denominator."""
+    per_crop = {}
+    crop_array = np.asarray(crops) if len(crops) else np.array([], dtype=object)
+    for crop in sorted(set(crops)):
+        in_crop = crop_array == crop
+        cases = int(np.sum(mask & in_crop))
+        total = int(np.sum(denominator & in_crop))
+        per_crop[crop] = {"cases": cases, "total": total, "rate": _rate(cases, total)}
+
+    cases = int(np.sum(mask))
+    total = int(np.sum(denominator))
+    return {
+        "threshold": float(threshold),
+        "overall": {"cases": cases, "total": total, "rate": _rate(cases, total)},
+        "per_crop": per_crop,
+    }
+
+
+def dangerous_error_report(
+    probs: np.ndarray,
+    y_true: np.ndarray,
+    class_names: List[str],
+    crops: List[str],
+    threshold: float,
+) -> Dict:
+    """Diseased leaves confidently predicted as healthy, per crop."""
+    if len(y_true) == 0:
+        return _group_report(np.zeros(0, bool), np.zeros(0, bool), [], threshold)
+
+    confidences = np.max(probs, axis=1)
+    predictions = np.argmax(probs, axis=1)
+    retained = confidences >= threshold
+    is_healthy = np.array([name.endswith("__healthy") for name in class_names])
+    true_healthy = is_healthy[y_true]
+    predicted_healthy = is_healthy[predictions]
+
+    flagged = (~true_healthy) & predicted_healthy & retained
+    return _group_report(flagged, ~true_healthy, crops, threshold)
+
+
+def false_alarm_report(
+    probs: np.ndarray,
+    y_true: np.ndarray,
+    class_names: List[str],
+    crops: List[str],
+    threshold: float,
+) -> Dict:
+    """Healthy leaves confidently predicted as diseased, per crop."""
+    if len(y_true) == 0:
+        return _group_report(np.zeros(0, bool), np.zeros(0, bool), [], threshold)
+
+    confidences = np.max(probs, axis=1)
+    predictions = np.argmax(probs, axis=1)
+    retained = confidences >= threshold
+    is_healthy = np.array([name.endswith("__healthy") for name in class_names])
+    true_healthy = is_healthy[y_true]
+    predicted_healthy = is_healthy[predictions]
+
+    flagged = true_healthy & (~predicted_healthy) & retained
+    return _group_report(flagged, true_healthy, crops, threshold)
+
 
 
 def mask_logits_by_crop(
@@ -300,11 +391,11 @@ def evaluate_model(
     test_coverage = float(np.mean(retained_mask)) if len(test_y_true) else 0.0
 
     if np.sum(retained_mask) > 0:
-        test_acc_at_threshold = float(accuracy_score(test_y_true[retained_mask], test_preds[retained_mask]))
-        retained_recall = recall_score(test_y_true[retained_mask], test_preds[retained_mask], average=None, zero_division=0).tolist()
+        test_acc_at_threshold = float(
+            accuracy_score(test_y_true[retained_mask], test_preds[retained_mask])
+        )
     else:
         test_acc_at_threshold = 0.0
-        retained_recall = []
 
     # ECE and Bootstrap CI on test split
     test_ece_before = compute_ece(torch.softmax(test_masked_logits, dim=1).numpy(), test_y_true) if len(test_y_true) else 0.0
@@ -337,11 +428,27 @@ def evaluate_model(
                 "accuracy_at_abstain": c_acc_thresh,
             }
 
-    # 6. Risk-coverage curve
+    # 6. Selective classification reports at the chosen threshold
+    per_class_report = per_class_at_threshold(
+        calibrated_test_probs, test_y_true, classes, abstain_threshold
+    )
+    dangerous_errors = dangerous_error_report(
+        calibrated_test_probs, test_y_true, classes, test_crops, abstain_threshold
+    )
+    false_alarms = false_alarm_report(
+        calibrated_test_probs, test_y_true, classes, test_crops, abstain_threshold
+    )
+
+    # 7. Risk-coverage curve
     threshold_range = np.linspace(0.0, 0.99, 50)
     rc_data = compute_risk_coverage(calibrated_test_probs, test_y_true, threshold_range) if len(test_y_true) else {}
 
     results = {
+        "run": {
+            "name": Path(model_path).parent.name,
+            "model_path": str(model_path),
+            "manifest_path": str(manifest_path),
+        },
         "calibration": {
             "temperature": optimal_temperature,
             "val_ece_before": val_ece_before,
@@ -353,13 +460,19 @@ def evaluate_model(
             "recommended_threshold": float(abstain_threshold),
             "test_coverage": test_coverage,
             "test_accuracy_at_threshold": test_acc_at_threshold,
-            "per_class_recall_at_threshold": retained_recall,
+            "per_class_recall_at_threshold": {
+                name: values["recall"] for name, values in per_class_report.items()
+            },
         },
         "test_metrics": {
             "overall_accuracy": float(accuracy_score(test_y_true, test_preds)) if len(test_y_true) else 0.0,
             "accuracy_95_ci": [ci_lower, ci_upper],
+            "samples": int(len(test_y_true)),
             "per_crop": per_crop_metrics,
         },
+        "per_class_at_threshold": per_class_report,
+        "dangerous_errors": dangerous_errors,
+        "false_alarms": false_alarms,
     }
 
     with open(out_dir / "evaluation_results.json", "w", encoding="utf-8") as f:

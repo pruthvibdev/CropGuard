@@ -4,7 +4,7 @@ Unit tests for application configuration.
 
 import pytest
 
-from app.config import Settings, get_settings
+from app.config import get_settings
 
 
 @pytest.mark.unit
@@ -13,4 +13,4 @@ def test_default_settings():
     settings = get_settings()
     assert settings.api_port == 8000
     assert "sqlite" in settings.database_url
-    assert settings.model_confidence_threshold == 0.6
+    assert settings.cropguard_run == "exp1"

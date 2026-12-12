@@ -9,7 +9,10 @@ from pydantic import BaseModel, Field
 
 class DiagnosisRequest(BaseModel):
     """Metadata sent alongside the uploaded leaf image."""
-    crop: str = Field(default="ragi", description="Crop type: ragi, tomato, etc.")
+    crop: str = Field(
+        default="tomato",
+        description="Crop supported by the loaded model (see /model/info)",
+    )
     language: str = Field(default="en", description="Response language: en, kn, hi")
     region: str | None = Field(default=None, description="Farmer's region for weather context")
 

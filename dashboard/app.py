@@ -3,7 +3,8 @@ CropGuard Multi-Page Streamlit Dashboard.
 
 Features:
 1. Farmer Page:
-   - Select crop (Tomato, Potato, Pepper, Ragi) and Karnataka district.
+   - Select crop (only the crops present in the loaded model's classes.json) and
+     Karnataka district.
    - Language toggle: English / Kannada.
    - Upload leaf image or take camera photo with client-side PIL resize (max 800px).
    - Display diagnosis, calibrated confidence, explicit 'NOT SURE' state when abstaining.
@@ -41,6 +42,17 @@ def check_backend_alive() -> bool:
     except Exception:
         return False
 
+
+def fetch_model_info() -> dict:
+    """Selected run metadata (run name, mode, calibration, supported crops)."""
+    try:
+        r = requests.get(f"{API_URL}/model/info", timeout=3)
+        if r.status_code == 200:
+            return r.json()
+    except Exception:
+        pass
+    return {}
+
 # Comprehensive bilingual string catalog
 STRINGS = {
     "app_title": {"en": "🌾 CropGuard — Smart Farming Assistant", "kn": "🌾 ಕ್ರಾಪ್‌ಗಾರ್ಡ್ — ಸ್ಮಾರ್ಟ್ ಕೃಷಿ ಸಹಾಯಕ"},
@@ -65,6 +77,7 @@ STRINGS = {
     "top3_title": {"en": "Top-3 Calibrated Probabilities", "kn": "ಟಾಪ್-3 ಸಂಭವನೀಯ ರೋಗಗಳು"},
     "empty_prompt": {"en": "Upload a photo and click 'Analyze' to inspect diagnosis and risk scores.", "kn": "ರೋಗ ಪತ್ತೆಹಚ್ಚಲು ಫೋಟೋ ಅಪ್‌ಲೋಡ್ ಮಾಡಿ 'ರೋಗ ಪರೀಕ್ಷಿಸಿ' ಒತ್ತಿ."},
     "disclaimer": {"en": "🛡️ Disclaimer: Prototype trained on public datasets; not a substitute for an agricultural officer.", "kn": "🛡️ ಎಚ್ಚರಿಕೆ: ಇದು ಸಾರ್ವಜನಿಕ ದತ್ತಾಂಶದಿಂದ ತರಬೇತಿ ಪಡೆದ ಮಾದರಿಯಾಗಿದ್ದು, ಕೃಷಿ ಅಧಿಕಾರಿಗೆ ಪರ್ಯಾಯವಲ್ಲ."},
+    "field_disclaimer": {"en": "Prototype trained on public lab images plus web-scraped field-proxy images. Not validated on real farms. Always confirm with a local agricultural officer.", "kn": "ಈ ಪ್ರೋಟೋಟೈಪ್ ಸಾರ್ವಜನಿಕ ಪ್ರಯೋಗಾಲಯ ಚಿತ್ರಗಳು ಮತ್ತು ವೆಬ್‌ನಿಂದ ಸಂಗ್ರಹಿಸಿದ ಕ್ಷೇತ್ರ-ಪ್ರಾತಿನಿಧ್ಯ ಚಿತ್ರಗಳ ಮೇಲೆ ತರಬೇತಿ ಪಡೆದಿದೆ. ನಿಜವಾದ ಕೃಷಿ ಕ್ಷೇತ್ರಗಳಲ್ಲಿ ಪರಿಶೀಲಿಸಲಾಗಿಲ್ಲ. ಯಾವಾಗಲೂ ಸ್ಥಳೀಯ ಕೃಷಿ ಅಧಿಕಾರಿಯೊಂದಿಗೆ ದೃಢೀಕರಿಸಿ."},
     "symptom_assistant_title": {"en": "💬 CropGuard Pest & Soil Symptom Assistant", "kn": "💬 ಕ್ರಾಪ್‌ಗಾರ್ಡ್ ಕೀಟ ಮತ್ತು ಮಣ್ಣಿನ ರೋಗ ಲಕ್ಷಣ ಸಹಾಯಕ"},
     "symptom_assistant_sub": {"en": "Grounded agronomic guidance based on observed field symptoms without an image", "kn": "ಫೋಟೋ ಇಲ್ಲದೆಯೂ ರೋಗ ಲಕ್ಷಣಗಳನ್ನು ವಿವರಿಸಿ ಕೃಷಿ ವಿಜ್ಞಾನ ಸಲಹೆ ಪಡೆಯಿರಿ"},
     "describe_symptoms": {"en": "1. Describe Symptoms", "kn": "1. ರೋಗ ಲಕ್ಷಣಗಳನ್ನು ವಿವರಿಸಿ"},
@@ -460,11 +473,20 @@ if "Farmer" in nav_choice or "ರೈತ" in nav_choice:
 
     col1, col2 = st.columns([1, 1])
 
+    model_info = st.session_state.get("model_info") or fetch_model_info()
+    if model_info:
+        st.session_state["model_info"] = model_info
+
     with col1:
         st.subheader(t("select_crop_dist", lang_code))
-        # Ragi image diagnosis is not covered by the trained model yet; it is
-        # available through the text-based Symptom Assistant only.
-        crop_options = ["tomato", "potato", "pepper"]
+        # Only crops present in the loaded model's classes.json are offered.
+        # Ragi text advice remains available through the Symptom Assistant.
+        supported = model_info.get("supported_crops") or []
+        preferred = ["tomato", "potato", "pepper"]
+        crop_options = [crop for crop in preferred if crop in supported]
+        crop_options += [crop for crop in supported if crop not in crop_options]
+        if not crop_options:
+            crop_options = ["tomato", "potato", "pepper"]
         crop_labels = {
             "tomato": "Tomato / ಟೊಮ್ಯಾಟೊ" if is_kannada else "Tomato",
             "potato": "Potato / ಆಲೂಗಡ್ಡೆ" if is_kannada else "Potato",
@@ -475,11 +497,12 @@ if "Farmer" in nav_choice or "ರೈತ" in nav_choice:
             crop_options,
             format_func=lambda x: crop_labels.get(x, x)
         )
-        st.caption(
-            "ರಾಗಿ ಚಿತ್ರ ವಿಶ್ಲೇಷಣೆ ಇನ್ನೂ ಲಭ್ಯವಿಲ್ಲ — ದಯವಿಟ್ಟು ರೋಗ ಲಕ್ಷಣ ಸಹಾಯಕವನ್ನು ಬಳಸಿ."
-            if is_kannada
-            else "Ragi image diagnosis is not in the model yet — use the Symptom Assistant for ragi."
-        )
+        if "ragi" not in crop_options:
+            st.caption(
+                "ರಾಗಿ ಚಿತ್ರ ವಿಶ್ಲೇಷಣೆ ಇನ್ನೂ ಲಭ್ಯವಿಲ್ಲ — ದಯವಿಟ್ಟು ರೋಗ ಲಕ್ಷಣ ಸಹಾಯಕವನ್ನು ಬಳಸಿ."
+                if is_kannada
+                else "Ragi image diagnosis is not in the model yet — use the Symptom Assistant for ragi."
+            )
 
         districts = get_karnataka_districts()
         selected_district = st.selectbox(
@@ -523,7 +546,11 @@ if "Farmer" in nav_choice or "ರೈತ" in nav_choice:
                         if resp.status_code == 200:
                             st.session_state["last_result"] = resp.json()
                         else:
-                            st.error(f"Backend API error: {resp.text}")
+                            try:
+                                detail = resp.json().get("detail", resp.text)
+                            except ValueError:
+                                detail = resp.text
+                            st.error(f"Backend API error: {detail}")
                     except requests.exceptions.ConnectionError:
                         st.error(
                             "❌ **Unable to connect to CropGuard API server (127.0.0.1:8000)**\n\n"
@@ -623,7 +650,20 @@ if "Farmer" in nav_choice or "ರೈತ" in nav_choice:
             st.info(t("empty_prompt", lang_code))
 
     st.markdown("---")
-    st.caption(t("disclaimer", lang_code))
+    st.caption("🛡️ **Disclaimer:** " + t("field_disclaimer", "en"))
+    if is_kannada:
+        st.caption("🛡️ **ಎಚ್ಚರಿಕೆ:** " + t("field_disclaimer", "kn"))
+
+    if model_info:
+        threshold = model_info.get("threshold")
+        temperature = model_info.get("temperature")
+        tau = f"{threshold:.2f}" if isinstance(threshold, (int, float)) else "uncalibrated"
+        temp = f"{temperature:.3f}" if isinstance(temperature, (int, float)) else "?"
+        st.caption(
+            f"Model run: `{model_info.get('run', '?')}` · "
+            f"mode: `{model_info.get('mode', '?')}` · "
+            f"abstain τ: {tau} · temperature: {temp}"
+        )
 
 # ==============================================================================
 # PEST & SOIL SYMPTOM ASSISTANT PAGE

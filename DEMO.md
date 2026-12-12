@@ -16,6 +16,16 @@ This document provides a minute-by-minute demonstration walkthrough for project 
    - `demo_early_blight_tomato.jpg` (Diseased tomato leaf)
    - `demo_healthy_tomato.jpg` (Healthy tomato leaf)
    - `demo_ambiguous_abstain.jpg` (Ambiguous image triggering the safety abstain state)
+
+   > **These images are illustrative, not used as evidence of accuracy.** They are
+   > demo fixtures, not a held-out evaluation set.
+
+   | Demo image | Illustrates | Presence in the dataset (split audit, check 4) |
+   |---|---|---|
+   | `demo_early_blight_tomato.jpg` | Diseased tomato leaf | Not in the corpus. Nearest image is in `train` (dHash distance 12/64), so it is not a val/test image. |
+   | `demo_healthy_tomato.jpg` | Healthy tomato leaf | Not in the corpus. Nearest image is in `train` (dHash distance 8/64). |
+   | `demo_ambiguous_abstain.jpg` | Ambiguous image, abstain state | Not in the corpus. Nearest image is in `pool` (dHash distance 18/64); `pool` is excluded from `lab_to_field` training and becomes train in `mixed`. |
+
 5. **If `models/best_model.pth` is absent** (no trained weights), the API serves a clearly-labelled **demo-mode** result for these three images. The dashboard shows a "🧪 Demo mode" caption. Say so honestly if asked — the numbers are scripted, not live inference. Real inference requires training the model and installing `timm`.
 
 ---
@@ -101,8 +111,10 @@ This document provides a minute-by-minute demonstration walkthrough for project 
 
 ## Demo Checklist & Summary
 
-| Test Image File | Target Condition | Key Behavior to Highlight |
-|---|---|---|
-| `demo_early_blight_tomato.jpg` | Early Blight | High confidence detection, crop masking, live Mandya weather risk integration. |
-| `demo_ambiguous_abstain.jpg` | Noisy / Ambiguous | Explicit abstention banner, `is_uncertain=True`, Raitha Samparka Kendra advisory. |
-| `demo_healthy_tomato.jpg` | Healthy Plant | Healthy classification, Kannada localized interface, zero chemical spray advice. |
+**All three images are illustrative, not used as evidence of accuracy.**
+
+| Test Image File | Target Condition | Key Behavior to Highlight | Presence in dataset (audit check 4) |
+|---|---|---|---|
+| `demo_early_blight_tomato.jpg` | Early Blight | High confidence detection, crop masking, live Mandya weather risk integration. | Not in corpus; nearest `train` (d=12) |
+| `demo_ambiguous_abstain.jpg` | Noisy / Ambiguous | Explicit abstention banner, `is_uncertain=True`, Raitha Samparka Kendra advisory. | Not in corpus; nearest `pool` (d=18) |
+| `demo_healthy_tomato.jpg` | Healthy Plant | Healthy classification, Kannada localized interface, zero chemical spray advice. | Not in corpus; nearest `train` (d=8) |
