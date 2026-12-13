@@ -181,8 +181,46 @@ div.stButton > button:hover {
     background: linear-gradient(90deg, #1b4332, #2d6a4f);
     box-shadow: 0 4px 12px rgba(45, 106, 79, 0.25);
 }
+/* Top horizontal navigation tabs */
+div[data-testid="stRadio"][aria-label="Top Navigation"] > div[role="radiogroup"] {
+    display: flex;
+    flex-direction: row;
+    gap: 8px;
+    border-bottom: 2px solid #b7e4c7;
+    padding-bottom: 8px;
+    margin-bottom: 18px;
+}
+div[data-testid="stRadio"][aria-label="Top Navigation"] label {
+    background: #ffffff;
+    border: 1px solid #b7e4c7;
+    border-radius: 10px 10px 0 0;
+    padding: 8px 18px;
+    font-weight: 600;
+    color: #1b4332;
+    cursor: pointer;
+    transition: all 0.15s ease-in-out;
+}
+div[data-testid="stRadio"][aria-label="Top Navigation"] label:has(input:checked) {
+    background: linear-gradient(90deg, #1b4332, #2d6a4f);
+    color: #ffffff !important;
+    border-color: #1b4332;
+}
+div[data-testid="stRadio"][aria-label="Top Navigation"] label:has(input:checked) p {
+    color: #ffffff !important;
+}
+div[data-testid="stRadio"][aria-label="Top Navigation"] label > div:first-child {
+    display: none;
+}
 </style>
 """
+
+CROPGUARD_LOGO_SVG = """
+<svg width="36" height="36" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="CropGuard Logo">
+  <path d="M32 4L10 13V30C10 45.2 19.4 56.8 32 60C44.6 56.8 54 45.2 54 30V13L32 4Z" fill="#2d6a4f" stroke="#b7e4c7" stroke-width="3"/>
+  <path d="M22 38C22 26 32 18 43 18C43 29 35 40 22 38Z" fill="#74c69d"/>
+  <path d="M22 38C27 33 33 27 41 20" stroke="#1b4332" stroke-width="2.5" stroke-linecap="round"/>
+</svg>
+""".strip()
 st.markdown(ECO_CSS, unsafe_allow_html=True)
 
 
@@ -328,10 +366,13 @@ if "user_district" not in st.session_state:
 if "user_lang" not in st.session_state:
     st.session_state["user_lang"] = "kn"
 
-st.sidebar.markdown("""
-<div style="text-align: center; padding: 10px 0;">
-    <h2 style="color: #1b4332; margin-bottom: 0;">🌿 CropGuard</h2>
-    <span style="color: #40916c; font-size: 13px;">Eco-Friendly Agritech</span>
+st.sidebar.markdown(f"""
+<div style="display: flex; align-items: center; justify-content: center; gap: 10px; padding: 10px 0;">
+    {CROPGUARD_LOGO_SVG}
+    <div style="text-align: left;">
+        <h2 style="color: #1b4332; margin: 0; line-height: 1.1;">CropGuard</h2>
+        <span style="color: #40916c; font-size: 13px;">Eco-Friendly Agritech</span>
+    </div>
 </div>
 """, unsafe_allow_html=True)
 
@@ -341,6 +382,9 @@ if st.session_state["auth_role"]:
     if st.sidebar.button("🚪 Logout / ಬದಲಾಯಿಸಿ"):
         st.session_state["auth_role"] = None
         st.session_state["last_result"] = None
+        st.session_state["symptom_result"] = None
+        st.session_state["model_info"] = None
+        st.session_state["user_district"] = "Mandya"
         st.rerun()
 
 lang_choice = st.sidebar.selectbox("Language / ಭಾಷೆ", ["ಕನ್ನಡ (Kannada)", "English"], index=0 if st.session_state["user_lang"] == "kn" else 1)
@@ -353,10 +397,13 @@ is_api_online = check_backend_alive()
 
 # If not authenticated, render Login Page
 if st.session_state["auth_role"] is None:
-    st.markdown("""
+    st.markdown(f"""
     <div class="eco-header">
-        <h1>🌿 CropGuard Karnataka / ಕ್ರಾಪ್‌ಗಾರ್ಡ್</h1>
-        <p>Eco-Friendly Agricultural Assistant for Early Disease Detection & Field Guidance</p>
+        <div style="display: flex; align-items: center; gap: 14px;">
+            {CROPGUARD_LOGO_SVG}
+            <h1 style="margin: 0;">CropGuard Karnataka / ಕ್ರಾಪ್‌ಗಾರ್ಡ್</h1>
+        </div>
+        <p style="margin-top: 8px; margin-bottom: 0;">Eco-Friendly Agricultural Assistant for Early Disease Detection & Field Guidance</p>
     </div>
     """, unsafe_allow_html=True)
 
@@ -399,19 +446,28 @@ if st.session_state["auth_role"] is None:
                 st.caption("📍 District coordinates are used for micro-climate fungal risk calculation.")
 
             if st.form_submit_button("🌱 Continue to Farmer Dashboard / ಮುಂದುವರಿಯಿರಿ"):
-                try:
-                    resp = requests.post(f"{API_URL}/api/auth/farmer-login", json={"name": farmer_name, "phone": farmer_phone, "district": farmer_district, "language": lang_code}, timeout=5)
-                    if resp.status_code == 200:
-                        data = resp.json()
+                if len(farmer_name.strip()) < 2:
+                    st.error("Please enter a name with at least 2 characters.")
+                else:
+                    try:
+                        resp = requests.post(
+                            f"{API_URL}/api/auth/farmer-login",
+                            json={"name": farmer_name.strip(), "phone": farmer_phone.strip(), "district": farmer_district, "language": lang_code},
+                            timeout=5,
+                        )
+                        if resp.status_code == 200:
+                            data = resp.json()
+                            st.session_state["auth_role"] = "farmer"
+                            st.session_state["user_name"] = data["name"]
+                            st.session_state["user_district"] = data["district"]
+                            st.rerun()
+                        else:
+                            st.error(f"Login failed ({resp.status_code}): {resp.text}")
+                    except requests.exceptions.RequestException:
                         st.session_state["auth_role"] = "farmer"
-                        st.session_state["user_name"] = data["name"]
-                        st.session_state["user_district"] = data["district"]
+                        st.session_state["user_name"] = farmer_name.strip()
+                        st.session_state["user_district"] = farmer_district
                         st.rerun()
-                except Exception:
-                    st.session_state["auth_role"] = "farmer"
-                    st.session_state["user_name"] = farmer_name
-                    st.session_state["user_district"] = farmer_district
-                    st.rerun()
 
     else:
         st.markdown("""
@@ -426,7 +482,7 @@ if st.session_state["auth_role"] is None:
                 officer_id = st.text_input("Officer ID / ಇಮೇಲ್:", value="KA_AGRI_MANDYA")
             with col_o2:
                 officer_pin = st.text_input("Security PIN / ಪಾಸ್‌ವರ್ಡ್:", type="password", value="karnataka_agri_2026")
-                st.caption("🔒 Default demo PIN: `karnataka_agri_2026` or `1234`")
+                st.caption("🔒 Default demo PIN: `karnataka_agri_2026`")
 
             if st.form_submit_button("🛡️ Verify & Login to Surveillance Portal"):
                 try:
@@ -435,34 +491,48 @@ if st.session_state["auth_role"] is None:
                         st.session_state["auth_role"] = "officer"
                         st.session_state["user_name"] = f"Officer {officer_id}"
                         st.rerun()
-                    else:
+                    elif resp.status_code == 401:
                         st.error("Invalid Officer PIN! (Hint: karnataka_agri_2026)")
-                except Exception as e:
-                    if officer_pin in ("karnataka_agri_2026", "1234"):
+                    else:
+                        st.error(f"Officer login error ({resp.status_code}): {resp.text}")
+                except requests.exceptions.RequestException as e:
+                    if officer_pin == "karnataka_agri_2026":
                         st.session_state["auth_role"] = "officer"
                         st.session_state["user_name"] = f"Officer {officer_id}"
                         st.rerun()
                     else:
-                        st.error(f"Authentication failed: {e}")
+                        st.error(f"Authentication failed (backend offline): {e}")
 
     st.markdown("---")
     st.caption("🌿 CropGuard Prototype • Eco-friendly Agriculture for Karnataka • Not a substitute for an agricultural officer.")
     st.stop()
 
-# Authenticated navigation
+# Authenticated navigation (top tabs)
+st.markdown(f"""
+<div style="display: flex; align-items: center; gap: 10px; margin-bottom: 6px;">
+    {CROPGUARD_LOGO_SVG}
+    <span style="font-size: 1.35rem; font-weight: 700; color: #1b4332;">CropGuard</span>
+</div>
+""", unsafe_allow_html=True)
+
 if st.session_state["auth_role"] == "farmer":
     nav_options = [
-        "Farmer Page / ರೈತರ ಪುಟ",
+        "🌾 Farmer Page / ರೈತರ ಪುಟ",
         "💬 Symptom & Soil Assistant / ರೋಗ ಲಕ್ಷಣ ಸಹಾಯಕ"
     ]
 else:
     nav_options = [
-        "Officer Analytics / ಅಧಿಕಾರಿ ವಿಶ್ಲೇಷಣೆ",
-        "Farmer Page / ರೈತರ ಪುಟ",
+        "🏛️ Officer Analytics / ಅಧಿಕಾರಿ ವಿಶ್ಲೇಷಣೆ",
+        "🌾 Farmer Page / ರೈತರ ಪುಟ",
         "💬 Symptom & Soil Assistant / ರೋಗ ಲಕ್ಷಣ ಸಹಾಯಕ"
     ]
 
-nav_choice = st.sidebar.radio("Navigation / ಸಂಚರಣೆ", nav_options)
+nav_choice = st.radio(
+    "Top Navigation",
+    nav_options,
+    horizontal=True,
+    label_visibility="collapsed",
+)
 
 # ==============================================================================
 # FARMER PAGE
@@ -505,10 +575,16 @@ if "Farmer" in nav_choice or "ರೈತ" in nav_choice:
             )
 
         districts = get_karnataka_districts()
+        default_dist = st.session_state.get("user_district", "Mandya")
+        dist_index = (
+            districts.index(default_dist)
+            if default_dist in districts
+            else (districts.index("Mandya") if "Mandya" in districts else 0)
+        )
         selected_district = st.selectbox(
             t("dist_label", lang_code),
             districts,
-            index=districts.index("Mandya") if "Mandya" in districts else 0
+            index=dist_index
         )
         st.caption(t("dist_caption", lang_code))
 
@@ -529,10 +605,16 @@ if "Farmer" in nav_choice or "ರೈತ" in nav_choice:
 
         if uploaded_file:
             raw_bytes = uploaded_file.getvalue()
-            resized_bytes = resize_image_max_800(raw_bytes)
-            st.image(resized_bytes, caption="Uploaded Leaf (Optimized ≤ 800px)", width=320)
+            try:
+                resized_bytes = resize_image_max_800(raw_bytes)
+            except Exception:
+                st.error("⚠️ Invalid or corrupted image file. Please upload a valid JPG, PNG, or WEBP photo.")
+                resized_bytes = None
 
-            diagnose_btn = st.button(t("diagnose_btn", lang_code))
+            if resized_bytes is not None:
+                st.image(resized_bytes, caption="Uploaded Leaf (Optimized ≤ 800px)", width=320)
+
+            diagnose_btn = st.button(t("diagnose_btn", lang_code), disabled=(resized_bytes is None))
             if diagnose_btn:
                 with st.spinner(t("analyzing", lang_code)):
                     try:
@@ -689,19 +771,50 @@ elif "Symptom" in nav_choice or "ಸಹಾಯಕ" in nav_choice:
             format_func=lambda x: {"tomato": "Tomato / ಟೊಮ್ಯಾಟೊ", "potato": "Potato / ಆಲೂಗಡ್ಡೆ", "pepper": "Pepper / ಮೆಣಸಿನಕಾಯಿ", "ragi": "Ragi / ರಾಗಿ"}.get(x, x)
         )
 
-        symptom_examples = [
-            "Concentric dark brown rings target spots on older leaves",
-            "Water-soaked dark lesions with white fungal growth underneath",
-            "Small water-soaked spots with yellow halos",
-            "Spindle-shaped lesions with grey centres on leaves",
-            "ಎಲೆಗಳ ಮೇಲೆ ಕಪ್ಪು ಸುಟ್ಟ ಕಲೆಗಳು ಮತ್ತು ಉಂಗುರ"
-        ] if not is_kannada else [
-            "ಎಲೆಗಳ ಮೇಲೆ ಕಪ್ಪು ಸುಟ್ಟ ಕಲೆಗಳು ಮತ್ತು ಉಂಗುರ",
-            "ಎಲೆಗಳ ಕೆಳಭಾಗದಲ್ಲಿ ಬಿಳಿ ಶಿಲೀಂಧ್ರ ಮತ್ತು ನೀರಿನ ಕಲೆಗಳು",
-            "ಹಳದಿ ಅಂಚಿನ ಸಣ್ಣ ಕಪ್ಪು ಚುಕ್ಕೆಗಳು",
-            "ಎಲೆಗಳ ಮೇಲೆ ಕಂದು ಬಣ್ಣದ ಉದ್ದನೆಯ ಚುಕ್ಕೆಗಳು"
-        ]
-        sample_q = st.selectbox(t("sample_symptoms", lang_code), [t("type_own", lang_code)] + symptom_examples)
+        crop_symptom_examples = {
+            "tomato": {
+                "en": [
+                    "Concentric dark brown rings target spots on older leaves",
+                    "Water-soaked dark lesions on leaves with white fungal growth underneath",
+                ],
+                "kn": [
+                    "ಎಲೆಗಳ ಮೇಲೆ ಕಪ್ಪು ಸುಟ್ಟ ಕಲೆಗಳು ಮತ್ತು ಉಂಗುರ",
+                    "ಎಲೆಗಳ ಕೆಳಭಾಗದಲ್ಲಿ ಬಿಳಿ ಶಿಲೀಂಧ್ರ ಮತ್ತು ನೀರಿನ ಕಲೆಗಳು",
+                ],
+            },
+            "potato": {
+                "en": [
+                    "Brown circular spots with concentric rings on lower leaves",
+                    "Rapid blighting of leaves and stems with necrotic lesions",
+                ],
+                "kn": [
+                    "ಕೆಳಗಿನ ಎಲೆಗಳ ಮೇಲೆ ಕಂದು ವೃತ್ತಾಕಾರದ ಉಂಗುರ ಚುಕ್ಕೆಗಳು",
+                    "ಎಲೆಗಳು ಮತ್ತು ಕಾಂಡಗಳು ವೇಗವಾಗಿ ಸುಟ್ಟಂತೆ ಕೊಳೆಯುವ ಕಪ್ಪು ಕಲೆಗಳು",
+                ],
+            },
+            "pepper": {
+                "en": [
+                    "Small water-soaked spots on leaves turning brown with yellow halos",
+                ],
+                "kn": [
+                    "ಹಳದಿ ಅಂಚಿನ ಸಣ್ಣ ನೀರಿನ ಕಲೆಗಳು ಮತ್ತು ಕಂದು ಚುಕ್ಕೆಗಳು",
+                ],
+            },
+            "ragi": {
+                "en": [
+                    "Spindle-shaped lesions with grey centres on leaves, neck rot, and finger blast",
+                ],
+                "kn": [
+                    "ಎಲೆಗಳ ಮೇಲೆ ಬೂದು ಮಧ್ಯದ ಕಂದು ಬಣ್ಣದ ಉದ್ದನೆಯ ಚುಕ್ಕೆಗಳು",
+                ],
+            },
+        }
+        symptom_examples = crop_symptom_examples.get(symptom_crop, crop_symptom_examples["tomato"])[lang_code]
+        sample_q = st.selectbox(
+            t("sample_symptoms", lang_code),
+            [t("type_own", lang_code)] + symptom_examples,
+            key=f"sample_symptom_{symptom_crop}_{lang_code}",
+        )
         default_val = "" if sample_q == t("type_own", lang_code) else sample_q
 
         symptoms_input = st.text_area(
@@ -711,24 +824,27 @@ elif "Symptom" in nav_choice or "ಸಹಾಯಕ" in nav_choice:
         )
 
         query_btn = st.button(t("consult_kb_btn", lang_code))
-        if query_btn and symptoms_input.strip():
-            with st.spinner(t("searching_kb", lang_code)):
-                try:
-                    resp = requests.post(
-                        f"{API_URL}/assistant/chat",
-                        json={
-                            "crop": symptom_crop,
-                            "symptoms": symptoms_input,
-                            "language": lang_code,
-                        },
-                        timeout=10
-                    )
-                    if resp.status_code == 200:
-                        st.session_state["symptom_result"] = resp.json()
-                    else:
-                        st.error(f"Error from Assistant API: {resp.text}")
-                except Exception as e:
-                    st.error(f"Connection error: {e}")
+        if query_btn:
+            if len(symptoms_input.strip()) < 3:
+                st.warning("⚠️ Please describe symptoms (at least 3 characters)." if not is_kannada else "⚠️ ದಯವಿಟ್ಟು ಕನಿಷ್ಠ 3 ಅಕ್ಷರಗಳಲ್ಲಿ ರೋಗ ಲಕ್ಷಣಗಳನ್ನು ಬರೆಯಿರಿ.")
+            else:
+                with st.spinner(t("searching_kb", lang_code)):
+                    try:
+                        resp = requests.post(
+                            f"{API_URL}/assistant/chat",
+                            json={
+                                "crop": symptom_crop,
+                                "symptoms": symptoms_input,
+                                "language": lang_code,
+                            },
+                            timeout=10
+                        )
+                        if resp.status_code == 200:
+                            st.session_state["symptom_result"] = resp.json()
+                        else:
+                            st.error(f"Error from Assistant API: {resp.text}")
+                    except Exception as e:
+                        st.error(f"Connection error: {e}")
 
     with col_s2:
         st.subheader(t("agronomic_assessment", lang_code))
@@ -781,8 +897,10 @@ elif "Officer" in nav_choice or "ಅಧಿಕಾರಿ" in nav_choice:
         r = requests.get(f"{API_URL}/diagnose/recent?limit=100", timeout=5)
         if r.status_code == 200:
             cases_data = r.json()
+        else:
+            st.warning(f"Backend returned HTTP {r.status_code} while loading recent records.")
     except Exception as e:
-        st.warning(f"Could not load live records from API ({e}). Showing local cache.")
+        st.warning(f"Could not load live records from API ({e}).")
 
     df_cases = pd.DataFrame(cases_data)
 
@@ -799,8 +917,9 @@ elif "Officer" in nav_choice or "ಅಧಿಕಾರಿ" in nav_choice:
                 d_coords = json.load(f)
             
             map_points = []
+            region_series = df_cases["region"].fillna("").astype(str).str.lower() if "region" in df_cases else None
             for d_name, d_val in d_coords.items():
-                count = len(df_cases[df_cases["region"].str.lower() == d_val["name"].lower()]) if "region" in df_cases else 0
+                count = len(df_cases[region_series == d_val["name"].lower()]) if region_series is not None else 0
                 if count > 0:
                     map_points.append({
                         "district": d_val["name"],
@@ -846,32 +965,36 @@ elif "Officer" in nav_choice or "ಅಧಿಕಾರಿ" in nav_choice:
             is_confirm = action == t("decision_confirm", lang_code)
             corrected_disease = st.text_input(
                 t("enter_corrected", lang_code),
-                value=target_case["disease_name"] if is_confirm else ""
+                value=target_case["disease_name"] if is_confirm else "",
+                key=f"corrected_disease_{selected_id}_{is_confirm}",
             )
             placeholder_notes = "ಉದಾ: ಎಲೆಗಳ ಮೇಲೆ ಮುಂಚಿನ ಕರಗು ರೋಗದ ಲಕ್ಷಣಗಳು ದೃಢಪಟ್ಟಿವೆ" if is_kannada else "e.g. Verified early blight lesions on lower canopy"
             officer_notes = st.text_input(t("officer_notes_label", lang_code), placeholder=placeholder_notes)
 
         if st.button(t("submit_verify_btn", lang_code)):
-            CORRECTIONS_FILE.parent.mkdir(parents=True, exist_ok=True)
-            correction_row = {
-                "timestamp": str(datetime.now()),
-                "case_id": selected_id,
-                "crop": target_case["crop"],
-                "model_disease": target_case["disease_name"],
-                "model_confidence": target_case["confidence"],
-                "verified_disease": target_case["disease_name"] if is_confirm else corrected_disease,
-                "is_corrected": not is_confirm,
-                "officer_notes": officer_notes,
-                "district": target_case["region"],
-            }
-            df_new = pd.DataFrame([correction_row])
-            if CORRECTIONS_FILE.exists():
-                df_new.to_csv(CORRECTIONS_FILE, mode="a", header=False, index=False)
+            if not is_confirm and not corrected_disease.strip():
+                st.warning("Please enter the corrected disease name before submitting.")
             else:
-                df_new.to_csv(CORRECTIONS_FILE, mode="w", header=True, index=False)
+                CORRECTIONS_FILE.parent.mkdir(parents=True, exist_ok=True)
+                correction_row = {
+                    "timestamp": str(datetime.now()),
+                    "case_id": selected_id,
+                    "crop": target_case["crop"],
+                    "model_disease": target_case["disease_name"],
+                    "model_confidence": target_case["confidence"],
+                    "verified_disease": target_case["disease_name"] if is_confirm else corrected_disease.strip(),
+                    "is_corrected": not is_confirm,
+                    "officer_notes": officer_notes,
+                    "district": target_case["region"],
+                }
+                df_new = pd.DataFrame([correction_row])
+                if CORRECTIONS_FILE.exists():
+                    df_new.to_csv(CORRECTIONS_FILE, mode="a", header=False, index=False)
+                else:
+                    df_new.to_csv(CORRECTIONS_FILE, mode="w", header=True, index=False)
 
-            success_msg = f"ಪ್ರಕರಣ #{selected_id} ರ ಪರಿಶೀಲನೆ ಯಶಸ್ವಿಯಾಗಿ ದಾಖಲಾಗಿದೆ!" if is_kannada else f"Verification recorded successfully for Case #{selected_id} in {CORRECTIONS_FILE}!"
-            st.success(success_msg)
+                success_msg = f"ಪ್ರಕರಣ #{selected_id} ರ ಪರಿಶೀಲನೆ ಯಶಸ್ವಿಯಾಗಿ ದಾಖಲಾಗಿದೆ!" if is_kannada else f"Verification recorded successfully for Case #{selected_id} in {CORRECTIONS_FILE}!"
+                st.success(success_msg)
     else:
         st.info(t("no_cases_yet", lang_code))
 

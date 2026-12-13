@@ -1,4 +1,4 @@
-﻿"""
+"""
 Authentication router for CropGuard.
 
 Supports:
@@ -9,6 +9,8 @@ Supports:
 """
 
 from typing import Optional
+
+import secrets
 
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field
@@ -58,7 +60,7 @@ def login_farmer(payload: FarmerLoginRequest):
 @router.post("/officer-login", response_model=AuthResponse)
 def login_officer(payload: OfficerLoginRequest):
     """Authenticate an agricultural surveillance officer with a secure PIN."""
-    if payload.pin != get_settings().officer_pin:
+    if not secrets.compare_digest(payload.pin, get_settings().officer_pin):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid Officer PIN / ಅಮಾನ್ಯ ಅಧಿಕಾರಿ ಪಿನ್",

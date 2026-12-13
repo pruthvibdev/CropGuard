@@ -68,8 +68,9 @@ def calculate_risk_score(
             elif humidity >= (crit_humidity - 15.0):
                 weather_factor += 15.0
 
-            if temp_range[0] <= temperature <= temp_range[1]:
-                weather_factor += 20.0
+            if isinstance(temp_range, (list, tuple)) and len(temp_range) == 2:
+                if temp_range[0] <= temperature <= temp_range[1]:
+                    weather_factor += 20.0
     else:
         # Default generalized agronomy fallback
         if humidity > 80:

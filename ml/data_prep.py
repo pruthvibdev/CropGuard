@@ -177,17 +177,20 @@ def filter_and_cluster_perceptual(
         if root_i != root_j:
             parent[root_i] = root_j
 
-    if len(clean_field_hashes) > 1:
+    hashed_record_indices = [
+        idx for idx, r in enumerate(clean_field_records) if r.get("phash") is not None
+    ]
+    if len(clean_field_hashes) > 1 and len(hashed_record_indices) == len(clean_field_hashes):
         f_matrix = np.array(clean_field_hashes)  # shape (M, 64)
         m = len(f_matrix)
-        # Vectorized pairwise computation across M field images
+        # Vectorized pairwise computation across M hashed field images
         for i in range(m):
             # Compute distances from i to all j > i
             diffs = np.count_nonzero(f_matrix[i] != f_matrix[i + 1 :], axis=1)
             matching_offsets = np.where(diffs <= max_hamming_distance)[0]
             for offset in matching_offsets:
                 j = (i + 1) + offset
-                union(i, j)
+                union(hashed_record_indices[i], hashed_record_indices[j])
 
     for i in range(n_field):
         root = find(i)
@@ -318,11 +321,11 @@ def verify_per_class_coverage(df: pd.DataFrame) -> List[str]:
     Returns list of warning messages for missing classes.
     """
     warnings: List[str] = []
-    df["full_class"] = df["crop"] + "__" + df["disease"]
-    classes = sorted(df["full_class"].unique().tolist())
+    full_class = df["crop"] + "__" + df["disease"]
+    classes = sorted(full_class.unique().tolist())
 
     for c in classes:
-        c_df = df[df["full_class"] == c]
+        c_df = df[full_class == c]
         val_count = int(np.sum(c_df["split"] == "val"))
         test_count = int(np.sum(c_df["split"] == "test"))
 

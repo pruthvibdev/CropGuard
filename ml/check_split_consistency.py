@@ -356,10 +356,9 @@ def near_duplicate_pairs(
             dist += POPCOUNT[byte]
         hits = np.argwhere(dist <= threshold)
         violations += int(hits.shape[0])
-        for i, j in hits[: max(0, limit - len(examples))]:
-            examples.append((start + int(i), int(j), int(dist[i, j])))
-        if len(examples) >= limit:
-            break
+        if len(examples) < limit:
+            for i, j in hits[: max(0, limit - len(examples))]:
+                examples.append((start + int(i), int(j), int(dist[i, j])))
     return violations, examples
 
 
@@ -455,23 +454,27 @@ def check_demo_images(
                 in_eval = split in ("val", "test")
             else:
                 paths, hashes, _ = _hash_arrays(df, phash_by_path)
-                split_by_path = dict(zip(df["path"], df["split"]))
-                dists = np.zeros(hashes.size, dtype=np.uint8)
-                xor = np.bitwise_xor(demo_hash[0], hashes)
-                for shift in range(0, 64, 8):
-                    byte = ((xor >> np.uint64(shift)) & np.uint64(0xFF)).astype(
-                        np.uint8
-                    )
-                    dists += POPCOUNT[byte]
-                nearest = int(np.argmin(dists))
-                best = int(dists[nearest])
-                source = paths[nearest]
-                split = split_by_path[source]
-                in_eval = best <= threshold and split in ("val", "test")
-                if best <= threshold:
-                    found = f"near duplicate d={best} - {split}"
+                if hashes.size == 0:
+                    found = "no hashes available"
+                    in_eval = False
                 else:
-                    found = f"not present (nearest d={best} in {split})"
+                    split_by_path = dict(zip(df["path"], df["split"]))
+                    dists = np.zeros(hashes.size, dtype=np.uint8)
+                    xor = np.bitwise_xor(demo_hash[0], hashes)
+                    for shift in range(0, 64, 8):
+                        byte = ((xor >> np.uint64(shift)) & np.uint64(0xFF)).astype(
+                            np.uint8
+                        )
+                        dists += POPCOUNT[byte]
+                    nearest = int(np.argmin(dists))
+                    best = int(dists[nearest])
+                    source = paths[nearest]
+                    split = split_by_path[source]
+                    in_eval = best <= threshold and split in ("val", "test")
+                    if best <= threshold:
+                        found = f"near duplicate d={best} - {split}"
+                    else:
+                        found = f"not present (nearest d={best} in {split})"
 
             report.info(f"{mode:<12} {found}   <- {source}")
             if in_eval:

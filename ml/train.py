@@ -284,7 +284,9 @@ def train_model(
 
         if val_f1 >= best_val_f1:
             best_val_f1 = val_f1
-            best_model_weights = model.state_dict().copy()
+            best_model_weights = {
+                k: v.detach().cpu().clone() for k, v in model.state_dict().items()
+            }
 
     # Save best model and its class ordering (needed for correct inference later)
     model_save_path = out_dir / "best_model.pth"

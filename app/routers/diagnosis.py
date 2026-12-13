@@ -2,7 +2,7 @@
 Diagnosis endpoints for disease and pest detection.
 """
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -11,6 +11,7 @@ from app.schemas.diagnosis import DiagnosisResponse
 from app.services.advice_service import get_advice
 from app.services.disease_service import (
     CalibrationUnavailableError,
+    InvalidImageError,
     UnsupportedCropError,
     predict_disease,
 )
@@ -21,7 +22,7 @@ router = APIRouter(prefix="/diagnose", tags=["Diagnosis"])
 
 
 @router.post("", response_model=DiagnosisResponse)
-async def diagnose_leaf(
+def diagnose_leaf(
     image: UploadFile = File(..., description="Leaf image file"),
     crop: str = Form(default="tomato"),
     language: str = Form(default="en"),
@@ -32,10 +33,10 @@ async def diagnose_leaf(
     Upload a leaf photo to diagnose disease or pest issues.
     Stores record anonymously in SQLite (crop, disease, confidence, district, uncertain flag, timestamp).
     """
-    image_bytes = await image.read()
+    image_bytes = image.file.read()
     try:
         diagnosis_result = predict_disease(image_bytes, crop=crop)
-    except UnsupportedCropError as exc:
+    except (UnsupportedCropError, InvalidImageError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except CalibrationUnavailableError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
@@ -112,7 +113,10 @@ async def diagnose_leaf(
 
 
 @router.get("/recent")
-def get_recent_diagnoses(limit: int = 50, db: Session = Depends(get_db)):
+def get_recent_diagnoses(
+    limit: int = Query(default=50, ge=1, le=500),
+    db: Session = Depends(get_db),
+):
     """
     Retrieve recent diagnostic cases for the officer dashboard.
     """

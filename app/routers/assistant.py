@@ -1,4 +1,4 @@
-﻿"""
+"""
 Crop & Soil Symptom Assistant Router.
 
 Enables text-based symptom Q&A for farmers without needing an image.
@@ -6,6 +6,7 @@ Matches described symptoms against UAS Bangalore, ICAR, and agronomic guidelines
 """
 
 import json
+import re
 from pathlib import Path
 from typing import List, Optional
 from fastapi import APIRouter
@@ -26,6 +27,9 @@ KANNADA_KEYWORDS = {
     "ಬಿಳಿ ಪುಡಿ": "white powder",
     "ಉಂಗುರ": "rings",
     "ನೀರಿನ ಕಲೆ": "water-soaked",
+    "ಕಂದು": "brown",
+    "ಬೂದು": "grey",
+    "ಕಾಂಡ": "stems",
 }
 
 DISCLAIMER_TEXT = "Prototype advice grounded in UAS Bangalore & ICAR extension guides. Not a substitute for an agricultural officer."
@@ -96,8 +100,14 @@ def query_symptoms(payload: SymptomQueryRequest):
         entry_name = entry.get("name", "").lower()
         entry_text = f"{entry_symptoms} {entry_name}"
         
-        # Calculate overlap
-        hits = sum(1 for token in meaningful_tokens if token in entry_text)
+        # Calculate overlap (use word boundaries for ASCII tokens so e.g. 'pot' != 'spot')
+        hits = 0
+        for token in meaningful_tokens:
+            if token.isascii() and token.isalnum():
+                if re.search(rf"\b{re.escape(token)}\b", entry_text):
+                    hits += 1
+            elif token in entry_text:
+                hits += 1
         if hits > 0 and len(meaningful_tokens) > 0:
             score = round(min(0.95, hits / max(1, len(meaningful_tokens) * 0.6)), 2)
             if score >= 0.3:

@@ -93,9 +93,17 @@ def import_dataset(
                 dest_dir.mkdir(parents=True, exist_ok=True)
                 for img in images:
                     dest_file = dest_dir / img.name
+                    if dest_file.exists() or dest_file.is_symlink():
+                        # Disambiguate colliding filenames across nested train/val/test subfolders
+                        prefix = img.parent.parent.name
+                        dest_file = dest_dir / f"{prefix}_{img.name}"
+                        counter = 1
+                        while dest_file.exists() or dest_file.is_symlink():
+                            dest_file = dest_dir / f"{prefix}_{counter}_{img.name}"
+                            counter += 1
                     if copy_mode == "symlink":
                         try:
-                            if dest_file.exists():
+                            if dest_file.is_symlink() or dest_file.exists():
                                 dest_file.unlink()
                             dest_file.symlink_to(img.resolve())
                         except OSError:

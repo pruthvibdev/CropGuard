@@ -278,18 +278,22 @@ def select_abstain_threshold(
 ) -> float:
     """Find the lowest confidence threshold achieving target accuracy on validation data."""
     thresholds = np.linspace(0.5, 0.98, 49)
-    best_threshold = 0.65  # Default conservative threshold
+    confidences = np.max(val_probs, axis=1)
+    predictions = np.argmax(val_probs, axis=1)
+
+    fallback_threshold = 0.65
+    best_acc = -1.0
 
     for tau in thresholds:
-        confidences = np.max(val_probs, axis=1)
-        predictions = np.argmax(val_probs, axis=1)
         retained = confidences >= tau
         if np.sum(retained) > 0:
             acc = accuracy_score(val_labels[retained], predictions[retained])
             if acc >= target_accuracy:
-                best_threshold = float(tau)
-                break
-    return best_threshold
+                return float(tau)
+            if acc > best_acc:
+                best_acc = acc
+                fallback_threshold = float(tau)
+    return fallback_threshold
 
 
 def evaluate_model(
@@ -305,7 +309,12 @@ def evaluate_model(
     out_dir.mkdir(parents=True, exist_ok=True)
     df = pd.read_csv(manifest_path)
     df["full_class"] = df["crop"] + "__" + df["disease"]
-    classes = sorted(df["full_class"].unique().tolist())
+    classes_path = model_path.parent / "classes.json"
+    if classes_path.exists():
+        with open(classes_path, "r", encoding="utf-8") as f:
+            classes = json.load(f)
+    else:
+        classes = sorted(df["full_class"].unique().tolist())
     class_to_idx = {c: i for i, c in enumerate(classes)}
 
     device = torch.device(

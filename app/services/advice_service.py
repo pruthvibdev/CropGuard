@@ -70,12 +70,14 @@ def get_advice(disease_name: str, crop: str = "tomato", language: str = "en") ->
     catalog = load_diseases_catalog()
     crop_lower = crop.lower()
     disease_lower = disease_name.lower().replace(" ", "_")
+    if "__" in disease_lower:
+        disease_lower = disease_lower.split("__", 1)[1]
 
     match = None
     for item in catalog:
         item_crop = item.get("crop", "").lower()
         item_id = item.get("id", "").lower()
-        item_name = item.get("name", "").lower()
+        item_name = item.get("name", "").lower().replace(" ", "_")
 
         if item_crop == crop_lower and (item_id == disease_lower or disease_lower in item_name):
             match = item

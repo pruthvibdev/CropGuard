@@ -84,6 +84,10 @@ class UnsupportedCropError(ValueError):
         )
 
 
+class InvalidImageError(ValueError):
+    """Raised when an uploaded image cannot be decoded for live inference."""
+
+
 class CalibrationUnavailableError(RuntimeError):
     """Raised when the selected run has no usable calibration artifact."""
 
@@ -240,7 +244,9 @@ def load_model_and_calibration():
                 model = timm.create_model(
                     "efficientnet_b0", pretrained=False, num_classes=num_classes
                 )
-                state = torch.load(model_path, map_location=torch.device("cpu"))
+                state = torch.load(
+                    model_path, map_location=torch.device("cpu"), weights_only=True
+                )
                 model.load_state_dict(state)
                 model.eval()
                 _LOADED_MODEL = model
@@ -461,12 +467,12 @@ def predict_disease(image_bytes: bytes, crop: str = "tomato") -> DiagnosisResult
                 raw_logits = _LOADED_MODEL(tensor).cpu().numpy()[0]
         except Exception as e:
             logger.error(f"Inference error on uploaded image: {e}")
-            raw_logits = np.zeros(len(classes), dtype=np.float32)
+            raise InvalidImageError(f"Could not decode or process uploaded image: {e}") from e
     else:
         # No trained weights: serve a clearly-labelled scripted result for the
         # bundled demo images, otherwise fall back to a safe abstain state.
         demo_case = _match_demo_case(image_bytes)
-        if demo_case:
+        if demo_case and demo_case.get("crop") == crop_lower:
             return _demo_result(demo_case)
 
         # Deterministic crop-specific scores for arbitrary uploads.
