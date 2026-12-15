@@ -32,6 +32,79 @@ KANNADA_KEYWORDS = {
     "ಕಾಂಡ": "stems",
 }
 
+# A symptom description needs this many distinct matched words before it is
+# treated as a confident match. One word ("spots") is not a diagnosis.
+MIN_CONFIDENT_MATCHES = 3
+
+NEGATION_CUES = {
+    "no",
+    "not",
+    "without",
+    "never",
+    "none",
+    "cannot",
+    "can't",
+    "don't",
+    "doesn't",
+    "isn't",
+    "aren't",
+    "didn't",
+    "won't",
+}
+
+STOPWORDS = {
+    "a", "an", "and", "any", "are", "as", "at", "be", "been", "being", "but",
+    "by", "can", "could", "crop", "did", "do", "does", "for", "from", "grow",
+    "growing", "had", "has", "have", "he", "her", "his", "how", "i", "in", "is",
+    "it", "its", "leaf", "leaves", "less", "many", "may", "might", "more",
+    "most", "much", "must", "my", "of", "on", "or", "our", "plant", "plants",
+    "she", "should", "soil", "some", "symptom", "symptoms", "that", "the",
+    "their", "them", "there", "these", "they", "this", "those", "to", "us",
+    "very", "was", "we", "were", "what", "when", "where", "which", "why",
+    "will", "with", "would", "you", "your",
+}
+
+TOKEN_RE = re.compile(r"[^\W\d_]+(?:['-][^\W\d_]+)*", re.UNICODE)
+
+
+def _replace_kannada(text: str) -> str:
+    """Swap recognised Kannada words for English; leave the rest untouched."""
+    for kannada, english in KANNADA_KEYWORDS.items():
+        text = re.sub(rf"(?<!\w){re.escape(kannada)}(?!\w)", f" {english} ", text)
+    return text
+
+
+def meaningful_tokens(symptoms: str) -> set[str]:
+    """Distinct evidence tokens from a symptom description.
+
+    - Recognised Kannada words are replaced by their English terms (not added on
+      top, so they can never inflate the score).
+    - Unrecognised Kannada (or other non-ASCII) words are not evidence and are
+      excluded from both the numerator and the denominator.
+    - A negation cue drops the symptoms that follow it in the same phrase:
+      "no spots, no rings, older plant" only leaves "older".
+    """
+    text = _replace_kannada(symptoms.lower())
+    tokens: list[str] = []
+
+    for clause in re.split(r"[,.;:!?]", text):
+        for phrase in re.split(r"\b(?:and|or|but)\b", clause):
+            words = TOKEN_RE.findall(phrase)
+            negation = next(
+                (i for i, word in enumerate(words) if word in NEGATION_CUES), None
+            )
+            if negation is not None:
+                words = words[:negation]
+            tokens.extend(words)
+
+    evidence = set()
+    for token in tokens:
+        token = token.strip("'-")
+        if not token or token in STOPWORDS or not token.isascii():
+            continue
+        evidence.add(token)
+    return evidence
+
 DISCLAIMER_TEXT = "Prototype advice grounded in UAS Bangalore & ICAR extension guides. Not a substitute for an agricultural officer."
 DISCLAIMER_TEXT_KN = "ಮಾದರಿ ಸಲಹೆಗಳು ಕೃಷಿ ವಿಸ್ತರಣಾ ಮಾರ್ಗದರ್ಶಿಗಳನ್ನು ಆಧರಿಸಿವೆ. ಅಧಿಕೃತ ಕೃಷಿ ಅಧಿಕಾರಿಯ ಪರ್ಯಾಯವಲ್ಲ."
 
@@ -77,52 +150,42 @@ def query_symptoms(payload: SymptomQueryRequest):
     If symptoms are too vague or match poorly, returns an honest uncertain state.
     """
     kb = _load_kb()
-    query_text = payload.symptoms.lower()
-
-    # Translate common Kannada symptom words for search matching
-    search_text = query_text
-    for kn_word, en_word in KANNADA_KEYWORDS.items():
-        if kn_word in search_text:
-            search_text += f" {en_word}"
 
     crop_kb = [entry for entry in kb if entry.get("crop", "").lower() == payload.crop.lower()]
-    
+
     matches: List[SymptomMatch] = []
-    
-    # Keyword overlap scoring
-    search_tokens = set(search_text.replace(",", " ").replace(".", " ").split())
-    # Remove trivial stopwords
-    stopwords = {"and", "the", "in", "on", "with", "is", "of", "to", "my", "plant", "leaf", "leaves"}
-    meaningful_tokens = search_tokens - stopwords
+
+    evidence = meaningful_tokens(payload.symptoms)
 
     for entry in crop_kb:
         entry_symptoms = entry.get("symptoms", "").lower()
         entry_name = entry.get("name", "").lower()
         entry_text = f"{entry_symptoms} {entry_name}"
-        
-        # Calculate overlap (use word boundaries for ASCII tokens so e.g. 'pot' != 'spot')
-        hits = 0
-        for token in meaningful_tokens:
-            if token.isascii() and token.isalnum():
-                if re.search(rf"\b{re.escape(token)}\b", entry_text):
-                    hits += 1
-            elif token in entry_text:
-                hits += 1
-        if hits > 0 and len(meaningful_tokens) > 0:
-            score = round(min(0.95, hits / max(1, len(meaningful_tokens) * 0.6)), 2)
-            if score >= 0.3:
-                matches.append(
-                    SymptomMatch(
-                        disease_id=entry.get("id", "unknown"),
-                        disease_name=entry.get("name", "Unknown Condition"),
-                        crop=entry.get("crop", payload.crop),
-                        matched_symptoms=entry.get("symptoms", ""),
-                        confidence_score=score,
-                        treatment=entry.get("treatment", "Consult local Raitha Samparka Kendra."),
-                        prevention=entry.get("prevention", "Maintain crop sanitation."),
-                        source=entry.get("source", "ICAR / UAS Extension Guides"),
-                    )
+
+        # Count distinct evidence words present in this entry (word boundaries
+        # keep e.g. 'pot' from matching 'spot').
+        hits = sum(
+            1 for token in evidence if re.search(rf"\b{re.escape(token)}\b", entry_text)
+        )
+
+        # Fewer than three distinct symptoms is not a confident diagnosis.
+        if hits < MIN_CONFIDENT_MATCHES:
+            continue
+
+        score = round(min(0.95, hits / max(MIN_CONFIDENT_MATCHES, len(evidence))), 2)
+        if score >= 0.3:
+            matches.append(
+                SymptomMatch(
+                    disease_id=entry.get("id", "unknown"),
+                    disease_name=entry.get("name", "Unknown Condition"),
+                    crop=entry.get("crop", payload.crop),
+                    matched_symptoms=entry.get("symptoms", ""),
+                    confidence_score=score,
+                    treatment=entry.get("treatment", "Consult local Raitha Samparka Kendra."),
+                    prevention=entry.get("prevention", "Maintain crop sanitation."),
+                    source=entry.get("source", "ICAR / UAS Extension Guides"),
                 )
+            )
 
     # Sort matches by score descending
     matches.sort(key=lambda m: m.confidence_score, reverse=True)

@@ -58,3 +58,15 @@ def test_diagnose_rejects_a_file_that_is_not_an_image(client):
     )
     assert response.status_code == 400
     assert "decode" in response.json()["detail"].lower()
+
+
+@pytest.mark.integration
+def test_diagnose_rejects_uploads_over_ten_megabytes(client):
+    oversized = io.BytesIO(b"x" * (10 * 1024 * 1024 + 1))
+    response = client.post(
+        "/diagnose",
+        files={"image": ("huge.jpg", oversized, "image/jpeg")},
+        data={"crop": "tomato", "language": "en"},
+    )
+    assert response.status_code == 413
+    assert "10 MB" in response.json()["detail"]

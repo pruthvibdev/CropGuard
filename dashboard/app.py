@@ -18,7 +18,6 @@ Features:
    - "Confirm / Correct Diagnosis" interface appending to data/corrections.csv.
 """
 
-import io
 import json
 from datetime import datetime
 from pathlib import Path
@@ -27,7 +26,8 @@ import pandas as pd
 import requests
 import streamlit as st
 import streamlit.components.v1 as components
-from PIL import Image
+
+from app.services.image_utils import resize_image_max_800
 
 # Backend API Configuration
 API_URL = "http://127.0.0.1:8000"
@@ -346,15 +346,6 @@ def get_karnataka_districts():
             return sorted([v["name"] for v in data.values()])
     return ["Mandya", "Mysuru", "Bengaluru", "Kolar", "Hassan", "Dharwad", "Raichur"]
 
-def resize_image_max_800(image_bytes: bytes) -> bytes:
-    """Resize image to maximum 800px along longest dimension."""
-    with Image.open(io.BytesIO(image_bytes)) as img:
-        img = img.convert("RGB")
-        img.thumbnail((800, 800), Image.Resampling.LANCZOS)
-        buf = io.BytesIO()
-        img.save(buf, format="JPEG", quality=85)
-        return buf.getvalue()
-
 
 # Session State for Authentication
 if "auth_role" not in st.session_state:
@@ -381,8 +372,11 @@ if st.session_state["auth_role"]:
     st.sidebar.success(f"**Logged In**: {st.session_state['user_name']} ({role_title})")
     if st.sidebar.button("🚪 Logout / ಬದಲಾಯಿಸಿ"):
         st.session_state["auth_role"] = None
+        st.session_state["officer_token"] = None
         st.session_state["last_result"] = None
+        st.session_state["last_result_key"] = None
         st.session_state["symptom_result"] = None
+        st.session_state["symptom_result_key"] = None
         st.session_state["model_info"] = None
         st.session_state["user_district"] = "Mandya"
         st.rerun()
@@ -481,27 +475,27 @@ if st.session_state["auth_role"] is None:
             with col_o1:
                 officer_id = st.text_input("Officer ID / ಇಮೇಲ್:", value="KA_AGRI_MANDYA")
             with col_o2:
-                officer_pin = st.text_input("Security PIN / ಪಾಸ್‌ವರ್ಡ್:", type="password", value="karnataka_agri_2026")
-                st.caption("🔒 Default demo PIN: `karnataka_agri_2026`")
+                officer_pin = st.text_input("Security PIN / ಪಾಸ್‌ವರ್ಡ್:", type="password")
 
             if st.form_submit_button("🛡️ Verify & Login to Surveillance Portal"):
                 try:
                     resp = requests.post(f"{API_URL}/api/auth/officer-login", json={"officer_id": officer_id, "pin": officer_pin}, timeout=5)
                     if resp.status_code == 200:
+                        data = resp.json()
                         st.session_state["auth_role"] = "officer"
+                        st.session_state["officer_token"] = data["token"]
                         st.session_state["user_name"] = f"Officer {officer_id}"
                         st.rerun()
                     elif resp.status_code == 401:
-                        st.error("Invalid Officer PIN! (Hint: karnataka_agri_2026)")
+                        st.error("Invalid Officer PIN. Please try again.")
                     else:
-                        st.error(f"Officer login error ({resp.status_code}): {resp.text}")
+                        try:
+                            detail = resp.json().get("detail", resp.text)
+                        except ValueError:
+                            detail = resp.text
+                        st.error(f"Officer login error ({resp.status_code}): {detail}")
                 except requests.exceptions.RequestException as e:
-                    if officer_pin == "karnataka_agri_2026":
-                        st.session_state["auth_role"] = "officer"
-                        st.session_state["user_name"] = f"Officer {officer_id}"
-                        st.rerun()
-                    else:
-                        st.error(f"Authentication failed (backend offline): {e}")
+                    st.error(f"Cannot reach the backend to verify the PIN: {e}")
 
     st.markdown("---")
     st.caption("🌿 CropGuard Prototype • Eco-friendly Agriculture for Karnataka • Not a substitute for an agricultural officer.")
@@ -603,6 +597,18 @@ if "Farmer" in nav_choice or "ರೈತ" in nav_choice:
         else:
             uploaded_file = st.camera_input(t("camera_help", lang_code))
 
+        # Changing the photo, crop, district or language must not leave the
+        # previous diagnosis on screen as if it described the new inputs.
+        photo_key = (
+            getattr(uploaded_file, "file_id", None),
+            getattr(uploaded_file, "name", None),
+            getattr(uploaded_file, "size", None),
+        )
+        result_key = (photo_key, selected_crop, selected_district, lang_code)
+        if st.session_state.get("last_result_key") != result_key:
+            st.session_state["last_result"] = None
+            st.session_state["last_result_key"] = result_key
+
         if uploaded_file:
             raw_bytes = uploaded_file.getvalue()
             try:
@@ -616,6 +622,7 @@ if "Farmer" in nav_choice or "ರೈತ" in nav_choice:
 
             diagnose_btn = st.button(t("diagnose_btn", lang_code), disabled=(resized_bytes is None))
             if diagnose_btn:
+                st.session_state["last_result"] = None
                 with st.spinner(t("analyzing", lang_code)):
                     try:
                         files = {"image": ("leaf.jpg", resized_bytes, "image/jpeg")}
@@ -845,11 +852,17 @@ elif "Symptom" in nav_choice or "ಸಹಾಯಕ" in nav_choice:
             placeholder=t("symptoms_placeholder", lang_code)
         )
 
+        symptom_key = (symptom_crop, lang_code, symptoms_input)
+        if st.session_state.get("symptom_result_key") != symptom_key:
+            st.session_state["symptom_result"] = None
+            st.session_state["symptom_result_key"] = symptom_key
+
         query_btn = st.button(t("consult_kb_btn", lang_code))
         if query_btn:
             if len(symptoms_input.strip()) < 3:
                 st.warning("⚠️ Please describe symptoms (at least 3 characters)." if not is_kannada else "⚠️ ದಯವಿಟ್ಟು ಕನಿಷ್ಠ 3 ಅಕ್ಷರಗಳಲ್ಲಿ ರೋಗ ಲಕ್ಷಣಗಳನ್ನು ಬರೆಯಿರಿ.")
             else:
+                st.session_state["symptom_result"] = None
                 with st.spinner(t("searching_kb", lang_code)):
                     try:
                         resp = requests.post(
@@ -913,11 +926,42 @@ elif "Officer" in nav_choice or "ಅಧಿಕಾರಿ" in nav_choice:
     </div>
     """, unsafe_allow_html=True)
 
-    # Fetch recent diagnoses from backend
+    # Officer-only data: the bearer token is required by both endpoints.
+    officer_token = st.session_state.get("officer_token")
+    auth_headers = {"Authorization": f"Bearer {officer_token}"} if officer_token else {}
+
+    def logout_expired_officer() -> None:
+        st.session_state["auth_role"] = None
+        st.session_state["officer_token"] = None
+        st.session_state["last_result"] = None
+        st.session_state["last_result_key"] = None
+        st.session_state["symptom_result"] = None
+        st.session_state["symptom_result_key"] = None
+        st.session_state["model_info"] = None
+        st.error("Officer session expired. Please log in again.")
+        st.rerun()
+
     cases_data = []
+    stats: dict = {}
     try:
-        r = requests.get(f"{API_URL}/diagnose/recent?limit=100", timeout=5)
-        if r.status_code == 200:
+        stats_resp = requests.get(
+            f"{API_URL}/diagnose/stats", headers=auth_headers, timeout=5
+        )
+        if stats_resp.status_code == 401:
+            logout_expired_officer()
+        elif stats_resp.status_code == 200:
+            stats = stats_resp.json()
+        else:
+            st.warning(
+                f"Backend returned HTTP {stats_resp.status_code} while loading totals."
+            )
+
+        r = requests.get(
+            f"{API_URL}/diagnose/recent?limit=100", headers=auth_headers, timeout=5
+        )
+        if r.status_code == 401:
+            logout_expired_officer()
+        elif r.status_code == 200:
             cases_data = r.json()
         else:
             st.warning(f"Backend returned HTTP {r.status_code} while loading recent records.")
@@ -925,23 +969,27 @@ elif "Officer" in nav_choice or "ಅಧಿಕಾರಿ" in nav_choice:
         st.warning(f"Could not load live records from API ({e}).")
 
     df_cases = pd.DataFrame(cases_data)
+    total_cases = stats.get("total", 0)
 
-    if not df_cases.empty:
+    if total_cases:
         colA, colB, colC = st.columns(3)
-        colA.metric(t("total_diag", lang_code), len(df_cases))
-        colB.metric(t("active_outbreaks", lang_code), len(df_cases[df_cases["risk_level"].fillna("").astype(str).str.lower().isin(["high", "critical"])]))
-        colC.metric(t("uncertain_cases", lang_code), len(df_cases[df_cases["is_uncertain"] == True]))
+        colA.metric(t("total_diag", lang_code), total_cases)
+        colB.metric(t("active_outbreaks", lang_code), stats.get("high_risk", 0))
+        colC.metric(t("uncertain_cases", lang_code), stats.get("uncertain", 0))
 
         st.markdown(f"### {t('geo_map', lang_code)}")
-        # Map districts
+        # District totals come from the database, not from the 100-row table.
         if DISTRICTS_FILE.exists():
             with open(DISTRICTS_FILE, "r") as f:
                 d_coords = json.load(f)
-            
+
+            district_totals = {
+                str(name).lower(): count
+                for name, count in (stats.get("by_district") or {}).items()
+            }
             map_points = []
-            region_series = df_cases["region"].fillna("").astype(str).str.lower() if "region" in df_cases else None
             for d_name, d_val in d_coords.items():
-                count = len(df_cases[region_series == d_val["name"].lower()]) if region_series is not None else 0
+                count = district_totals.get(d_val["name"].lower(), 0)
                 if count > 0:
                     map_points.append({
                         "district": d_val["name"],
@@ -955,68 +1003,72 @@ elif "Officer" in nav_choice or "ಅಧಿಕಾರಿ" in nav_choice:
         col1, col2 = st.columns([1, 1])
         with col1:
             st.markdown(f"### {t('cases_disease', lang_code)}")
-            disease_counts = df_cases["disease_name"].value_counts()
-            st.bar_chart(disease_counts)
+            # Uncertain cases are counted separately and never shown as a disease.
+            disease_counts = pd.Series(stats.get("by_disease") or {}, dtype="int64")
+            if not disease_counts.empty:
+                st.bar_chart(disease_counts.sort_values(ascending=False))
 
         with col2:
             st.markdown(f"### {t('cases_district', lang_code)}")
-            district_counts = df_cases["region"].fillna("Unknown").value_counts()
-            st.bar_chart(district_counts)
+            district_counts = pd.Series(stats.get("by_district") or {}, dtype="int64")
+            if not district_counts.empty:
+                st.bar_chart(district_counts.sort_values(ascending=False))
 
-        st.markdown(f"### {t('recent_cases', lang_code)}")
-        st.dataframe(df_cases, use_container_width=True)
+        if not df_cases.empty:
+            st.markdown(f"### {t('recent_cases', lang_code)}")
+            st.dataframe(df_cases, use_container_width=True)
 
-        # Confirm / Correct Diagnosis Feature
-        st.markdown("---")
-        st.subheader(t("verify_title", lang_code))
-        st.markdown(t("verify_sub", lang_code))
+            # Confirm / Correct Diagnosis Feature
+            st.markdown("---")
+            st.subheader(t("verify_title", lang_code))
+            st.markdown(t("verify_sub", lang_code))
 
-        case_ids = df_cases["id"].tolist()
-        selected_id = st.selectbox(t("select_case", lang_code), case_ids)
-        target_case = df_cases[df_cases["id"] == selected_id].iloc[0]
+            case_ids = df_cases["id"].tolist()
+            selected_id = st.selectbox(t("select_case", lang_code), case_ids)
+            target_case = df_cases[df_cases["id"] == selected_id].iloc[0]
 
-        curr_class_label = "ಪ್ರಸ್ತುತ ಮಾದರಿ ವರ್ಗೀಕರಣ" if is_kannada else "Current System Classification"
-        conf_label = "ವಿಶ್ವಾಸಾರ್ಹತೆ" if is_kannada else "Confidence"
-        st.write(f"**{curr_class_label}**: `{target_case['crop']}` → `{target_case['disease_name']}` ({conf_label}: {target_case['confidence']*100:.1f}%)")
+            curr_class_label = "ಪ್ರಸ್ತುತ ಮಾದರಿ ವರ್ಗೀಕರಣ" if is_kannada else "Current System Classification"
+            conf_label = "ವಿಶ್ವಾಸಾರ್ಹತೆ" if is_kannada else "Confidence"
+            st.write(f"**{curr_class_label}**: `{target_case['crop']}` → `{target_case['disease_name']}` ({conf_label}: {target_case['confidence']*100:.1f}%)")
 
-        col_c1, col_c2 = st.columns(2)
-        with col_c1:
-            decision_opts = [t("decision_confirm", lang_code), t("decision_correct", lang_code)]
-            action = st.radio(t("officer_decision", lang_code), decision_opts)
-        with col_c2:
-            is_confirm = action == t("decision_confirm", lang_code)
-            corrected_disease = st.text_input(
-                t("enter_corrected", lang_code),
-                value=target_case["disease_name"] if is_confirm else "",
-                key=f"corrected_disease_{selected_id}_{is_confirm}",
-            )
-            placeholder_notes = "ಉದಾ: ಎಲೆಗಳ ಮೇಲೆ ಮುಂಚಿನ ಕರಗು ರೋಗದ ಲಕ್ಷಣಗಳು ದೃಢಪಟ್ಟಿವೆ" if is_kannada else "e.g. Verified early blight lesions on lower canopy"
-            officer_notes = st.text_input(t("officer_notes_label", lang_code), placeholder=placeholder_notes)
+            col_c1, col_c2 = st.columns(2)
+            with col_c1:
+                decision_opts = [t("decision_confirm", lang_code), t("decision_correct", lang_code)]
+                action = st.radio(t("officer_decision", lang_code), decision_opts)
+            with col_c2:
+                is_confirm = action == t("decision_confirm", lang_code)
+                corrected_disease = st.text_input(
+                    t("enter_corrected", lang_code),
+                    value=target_case["disease_name"] if is_confirm else "",
+                    key=f"corrected_disease_{selected_id}_{is_confirm}",
+                )
+                placeholder_notes = "ಉದಾ: ಎಲೆಗಳ ಮೇಲೆ ಮುಂಚಿನ ಕರಗು ರೋಗದ ಲಕ್ಷಣಗಳು ದೃಢಪಟ್ಟಿವೆ" if is_kannada else "e.g. Verified early blight lesions on lower canopy"
+                officer_notes = st.text_input(t("officer_notes_label", lang_code), placeholder=placeholder_notes)
 
-        if st.button(t("submit_verify_btn", lang_code)):
-            if not is_confirm and not corrected_disease.strip():
-                st.warning("Please enter the corrected disease name before submitting.")
-            else:
-                CORRECTIONS_FILE.parent.mkdir(parents=True, exist_ok=True)
-                correction_row = {
-                    "timestamp": str(datetime.now()),
-                    "case_id": selected_id,
-                    "crop": target_case["crop"],
-                    "model_disease": target_case["disease_name"],
-                    "model_confidence": target_case["confidence"],
-                    "verified_disease": target_case["disease_name"] if is_confirm else corrected_disease.strip(),
-                    "is_corrected": not is_confirm,
-                    "officer_notes": officer_notes,
-                    "district": target_case["region"],
-                }
-                df_new = pd.DataFrame([correction_row])
-                if CORRECTIONS_FILE.exists():
-                    df_new.to_csv(CORRECTIONS_FILE, mode="a", header=False, index=False)
+            if st.button(t("submit_verify_btn", lang_code)):
+                if not is_confirm and not corrected_disease.strip():
+                    st.warning("Please enter the corrected disease name before submitting.")
                 else:
-                    df_new.to_csv(CORRECTIONS_FILE, mode="w", header=True, index=False)
+                    CORRECTIONS_FILE.parent.mkdir(parents=True, exist_ok=True)
+                    correction_row = {
+                        "timestamp": str(datetime.now()),
+                        "case_id": selected_id,
+                        "crop": target_case["crop"],
+                        "model_disease": target_case["disease_name"],
+                        "model_confidence": target_case["confidence"],
+                        "verified_disease": target_case["disease_name"] if is_confirm else corrected_disease.strip(),
+                        "is_corrected": not is_confirm,
+                        "officer_notes": officer_notes,
+                        "district": target_case["region"],
+                    }
+                    df_new = pd.DataFrame([correction_row])
+                    if CORRECTIONS_FILE.exists():
+                        df_new.to_csv(CORRECTIONS_FILE, mode="a", header=False, index=False)
+                    else:
+                        df_new.to_csv(CORRECTIONS_FILE, mode="w", header=True, index=False)
 
-                success_msg = f"ಪ್ರಕರಣ #{selected_id} ರ ಪರಿಶೀಲನೆ ಯಶಸ್ವಿಯಾಗಿ ದಾಖಲಾಗಿದೆ!" if is_kannada else f"Verification recorded successfully for Case #{selected_id} in {CORRECTIONS_FILE}!"
-                st.success(success_msg)
+                    success_msg = f"ಪ್ರಕರಣ #{selected_id} ರ ಪರಿಶೀಲನೆ ಯಶಸ್ವಿಯಾಗಿ ದಾಖಲಾಗಿದೆ!" if is_kannada else f"Verification recorded successfully for Case #{selected_id} in {CORRECTIONS_FILE}!"
+                    st.success(success_msg)
     else:
         st.info(t("no_cases_yet", lang_code))
 

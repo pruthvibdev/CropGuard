@@ -19,11 +19,14 @@ Features:
 import io
 import json
 import logging
+import threading
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 import numpy as np
-from PIL import Image, ImageOps
+from PIL import Image
+
+from app.services.image_utils import decode_rgb
 
 from app.config import get_settings
 from app.schemas.diagnosis import DiagnosisResult
@@ -53,6 +56,9 @@ _LOADED_RUN: str = ""
 _LOADED_MODE: str = "unknown"
 _CALIBRATION_SOURCE: Optional[Path] = None
 _INITIALIZED: bool = False
+# Serialises the one-time load. A request that arrives mid-load waits here
+# instead of returning with an empty class list and no calibration.
+_LOADER_LOCK = threading.Lock()
 
 # Canonical classes if no classes file is present on disk. These mirror the 15
 # classes in runs/exp1/classes.json; ragi is intentionally absent because the
@@ -221,83 +227,88 @@ def load_model_and_calibration():
     if _INITIALIZED:
         return
 
-    _INITIALIZED = True
+    with _LOADER_LOCK:
+        if _INITIALIZED:
+            return
 
-    run_name = get_settings().cropguard_run.strip() or "exp1"
-    artifacts = resolve_run_artifacts(run_name)
-    _LOADED_RUN = run_name
-    _LOADED_MODE = str(artifacts["run_args"].get("mode", "unknown"))
+        run_name = get_settings().cropguard_run.strip() or "exp1"
+        artifacts = resolve_run_artifacts(run_name)
+        _LOADED_RUN = run_name
+        _LOADED_MODE = str(artifacts["run_args"].get("mode", "unknown"))
 
-    # 1. Class list: selected run -> shared models dir -> calibration -> fallback
-    loaded_classes = _read_json(artifacts["classes"])
-    if isinstance(loaded_classes, list) and loaded_classes:
-        _LOADED_CLASSES = [str(name) for name in loaded_classes]
+        # 1. Class list: selected run -> shared models dir -> calibration -> fallback
+        loaded_classes = _read_json(artifacts["classes"])
+        if isinstance(loaded_classes, list) and loaded_classes:
+            _LOADED_CLASSES = [str(name) for name in loaded_classes]
 
-    if not _LOADED_CLASSES:
-        embedded = artifacts["evaluation_data"].get("classes")
-        if isinstance(embedded, list) and embedded:
-            _LOADED_CLASSES = [str(name) for name in embedded]
+        if not _LOADED_CLASSES:
+            embedded = artifacts["evaluation_data"].get("classes")
+            if isinstance(embedded, list) and embedded:
+                _LOADED_CLASSES = [str(name) for name in embedded]
 
-    if not _LOADED_CLASSES:
-        _LOADED_CLASSES = list(FALLBACK_CLASSES)
+        if not _LOADED_CLASSES:
+            _LOADED_CLASSES = list(FALLBACK_CLASSES)
 
-    # 2. Calibration: only from the selected run's evaluation artifact
-    temperature, threshold = parse_calibration(artifacts["evaluation_data"])
-    _LOADED_POLICIES = parse_crop_policies(artifacts["evaluation_data"])
-    if temperature is None or threshold is None:
-        _LOADED_TEMPERATURE = None
-        _LOADED_THRESHOLD = None
-        _CALIBRATION_SOURCE = None
-        logger.error(
-            "No calibration found for run '%s' (no evaluation_results.json with "
-            "run.name='%s' carrying a temperature and recommended threshold). "
-            "Diagnoses will be rejected instead of guessing a threshold.",
-            run_name,
-            run_name,
-        )
-    else:
-        _LOADED_TEMPERATURE = temperature
-        _LOADED_THRESHOLD = threshold
-        _CALIBRATION_SOURCE = artifacts["evaluation"]
-        logger.info(
-            "Calibration for run '%s': temperature=%.4f threshold=%.4f from %s",
-            run_name,
-            temperature,
-            threshold,
-            artifacts["evaluation"],
-        )
-
-    # 3. Load Model Weights (CPU only) — requires both torch and timm
-    if torch is not None and timm is not None:
-        model_path = artifacts["model"]
-        if model_path is None:
-            logger.error("No model weights found for run '%s'", run_name)
+        # 2. Calibration: only from the selected run's evaluation artifact
+        temperature, threshold = parse_calibration(artifacts["evaluation_data"])
+        _LOADED_POLICIES = parse_crop_policies(artifacts["evaluation_data"])
+        if temperature is None or threshold is None:
+            _LOADED_TEMPERATURE = None
+            _LOADED_THRESHOLD = None
+            _CALIBRATION_SOURCE = None
+            logger.error(
+                "No calibration found for run '%s' (no evaluation_results.json with "
+                "run.name='%s' carrying a temperature and recommended threshold). "
+                "Diagnoses will be rejected instead of guessing a threshold.",
+                run_name,
+                run_name,
+            )
         else:
-            try:
-                num_classes = len(_LOADED_CLASSES)
-                model = timm.create_model(
-                    "efficientnet_b0", pretrained=False, num_classes=num_classes
-                )
-                state = torch.load(
-                    model_path, map_location=torch.device("cpu"), weights_only=True
-                )
-                model.load_state_dict(state)
-                model.eval()
-                _LOADED_MODEL = model
-                logger.info(
-                    "Loaded ML model from %s with %s temp on CPU",
-                    model_path,
-                    _LOADED_TEMPERATURE,
-                )
-            except Exception as e:
-                logger.error(f"Error loading model weights from {model_path}: {e}")
-    else:
-        logger.warning(
-            "Real inference disabled (torch available=%s, timm available=%s); "
-            "the labelled demo/synthetic fallback will be used.",
-            torch is not None,
-            timm is not None,
-        )
+            _LOADED_TEMPERATURE = temperature
+            _LOADED_THRESHOLD = threshold
+            _CALIBRATION_SOURCE = artifacts["evaluation"]
+            logger.info(
+                "Calibration for run '%s': temperature=%.4f threshold=%.4f from %s",
+                run_name,
+                temperature,
+                threshold,
+                artifacts["evaluation"],
+            )
+
+        # 3. Load Model Weights (CPU only) — requires both torch and timm
+        if torch is not None and timm is not None:
+            model_path = artifacts["model"]
+            if model_path is None:
+                logger.error("No model weights found for run '%s'", run_name)
+            else:
+                try:
+                    num_classes = len(_LOADED_CLASSES)
+                    model = timm.create_model(
+                        "efficientnet_b0", pretrained=False, num_classes=num_classes
+                    )
+                    state = torch.load(
+                        model_path, map_location=torch.device("cpu"), weights_only=True
+                    )
+                    model.load_state_dict(state)
+                    model.eval()
+                    _LOADED_MODEL = model
+                    logger.info(
+                        "Loaded ML model from %s with %s temp on CPU",
+                        model_path,
+                        _LOADED_TEMPERATURE,
+                    )
+                except Exception as e:
+                    logger.error(f"Error loading model weights from {model_path}: {e}")
+        else:
+            logger.warning(
+                "Real inference disabled (torch available=%s, timm available=%s); "
+                "the labelled demo/synthetic fallback will be used.",
+                torch is not None,
+                timm is not None,
+            )
+
+        # Set last: no request may observe a half-initialised cache.
+        _INITIALIZED = True
 
 
 def model_info() -> Dict:
@@ -503,10 +514,10 @@ def predict_disease(image_bytes: bytes, crop: str = "tomato") -> DiagnosisResult
         raise UnsupportedCropError(crop_lower, supported)
 
     # Decode once, up front: a file that is not an image is always rejected,
-    # in demo mode as well as with trained weights.
+    # in demo mode as well as with trained weights. EXIF orientation is applied
+    # so a rotated phone photo is not silently misclassified.
     try:
-        with Image.open(io.BytesIO(image_bytes)) as img:
-            image = ImageOps.exif_transpose(img).convert("RGB")
+        image = decode_rgb(image_bytes)
     except Exception as e:
         raise InvalidImageError(f"Could not decode uploaded image: {e}") from e
 

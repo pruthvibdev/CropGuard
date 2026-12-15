@@ -12,7 +12,7 @@ CropGuard provides smallholder farmers and agricultural extension officers with 
 - **Eco-Friendly / Greener Theme**: Organic botanical UI with emerald, sage, and mint colors designed for accessible field usage.
 - **Role-Based Authentication**:
   - **Farmer Portal**: Easy profile-based login (Name, Phone, District, Language) with immediate access to diagnostics.
-  - **Agricultural Officer Portal**: PIN-protected security (`karnataka_agri_2026`) unlocking regional outbreak analytics and ground verification tools.
+  - **Agricultural Officer Portal**: PIN-protected security (set `OFFICER_PIN` on the API server) unlocking regional outbreak analytics and ground verification tools.
 - **Audio / Voice Guidance in Kannada & English**: Browser-native Web Speech API voice synthesis providing spoken diagnosis, risk ratings, and treatment advice aloud for low-literacy farmers.
 - **Pest & Soil Symptom Assistant**: Text and symptom Q&A without requiring a photo, matching observed signs against UAS Bangalore & ICAR agronomy guidelines with honest abstention when inconclusive.
 - **Foliar Image Diagnosis**: Instant foliar disease diagnosis from mobile leaf photos, calibrated prediction confidence, an explicit **abstain / "not sure"** safety state, live microclimate disease risk assessments, and verified agronomy guidance in **English and Kannada**.

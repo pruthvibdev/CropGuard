@@ -6,12 +6,16 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.config import get_settings
 from app.database import create_tables
 from app.routers import advice, assistant, auth, diagnosis, health, model, weather
+from app.services.disease_service import load_model_and_calibration
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Lifespan context manager for startup and shutdown events."""
     create_tables()
+    # Load the model once at startup so the first request is not the one that
+    # pays for it (and so concurrent first requests cannot race the loader).
+    load_model_and_calibration()
     yield
 
 

@@ -5,10 +5,12 @@ Diagnosis endpoints for disease and pest detection.
 import logging
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models.diagnosis import DiagnosisRecord
+from app.routers.auth import require_officer
 from app.schemas.diagnosis import DiagnosisResponse
 from app.services.advice_service import NO_KANNADA_NOTICE, get_advice
 from app.services.disease_service import (
@@ -143,6 +145,7 @@ def diagnose_leaf(
 def get_recent_diagnoses(
     limit: int = Query(default=50, ge=1, le=500),
     db: Session = Depends(get_db),
+    _officer: str = Depends(require_officer),
 ):
     """
     Retrieve recent diagnostic cases for the officer dashboard.
@@ -164,3 +167,55 @@ def get_recent_diagnoses(
         }
         for r in records
     ]
+
+
+@router.get("/stats")
+def get_officer_stats(
+    db: Session = Depends(get_db),
+    _officer: str = Depends(require_officer),
+):
+    """Aggregate counts over every stored case, computed by the database.
+
+    The officer page used to sum the 100 most recent rows and call that a total.
+    Uncertain cases are counted separately and excluded from ``by_disease`` so a
+    failed prediction is never presented as a disease outbreak.
+    """
+    total = db.query(func.count(DiagnosisRecord.id)).scalar() or 0
+    uncertain = (
+        db.query(func.count(DiagnosisRecord.id))
+        .filter(DiagnosisRecord.is_uncertain.is_(True))
+        .scalar()
+        or 0
+    )
+    high_risk = (
+        db.query(func.count(DiagnosisRecord.id))
+        .filter(DiagnosisRecord.risk_level.in_(["high", "critical"]))
+        .scalar()
+        or 0
+    )
+
+    by_disease = {
+        name: count
+        for name, count in db.query(
+            DiagnosisRecord.disease_name, func.count(DiagnosisRecord.id)
+        )
+        .filter(DiagnosisRecord.is_uncertain.is_(False))
+        .group_by(DiagnosisRecord.disease_name)
+        .all()
+    }
+    by_district = {
+        (region or "Unknown"): count
+        for region, count in db.query(
+            DiagnosisRecord.region, func.count(DiagnosisRecord.id)
+        )
+        .group_by(DiagnosisRecord.region)
+        .all()
+    }
+
+    return {
+        "total": total,
+        "uncertain": uncertain,
+        "high_risk": high_risk,
+        "by_disease": by_disease,
+        "by_district": by_district,
+    }

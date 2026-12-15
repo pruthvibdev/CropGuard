@@ -2,11 +2,14 @@
 Unit and integration tests for Authentication and Symptom Assistant routers.
 """
 
+import os
+
 import pytest
 from fastapi.testclient import TestClient
 from app.main import app
 
 client = TestClient(app)
+TEST_PIN = os.environ["OFFICER_PIN"]
 
 
 def test_farmer_login():
@@ -32,14 +35,16 @@ def test_officer_login_success():
         "/api/auth/officer-login",
         json={
             "officer_id": "KA_AGRI_MANDYA_01",
-            "pin": "karnataka_agri_2026",
+            "pin": TEST_PIN,
         },
     )
     assert response.status_code == 200
     data = response.json()
     assert data["success"] is True
     assert data["role"] == "officer"
-    assert "officer_" in data["token"]
+    # A random bearer token, not a guessable "officer_<id>_verified" string.
+    assert len(data["token"]) >= 32
+    assert "mandya" not in data["token"].lower()
 
 
 def test_officer_login_invalid_pin():

@@ -10,6 +10,8 @@ from pathlib import Path
 # so running the suite never writes into the real cropguard.db.
 TEST_DB_PATH = Path(tempfile.gettempdir()) / "cropguard_test.db"
 os.environ["DATABASE_URL"] = f"sqlite:///{TEST_DB_PATH.as_posix()}"
+# Officer login refuses to start without a PIN; tests use a known throwaway one.
+os.environ["OFFICER_PIN"] = "test-officer-pin"
 
 import pytest
 from fastapi.testclient import TestClient

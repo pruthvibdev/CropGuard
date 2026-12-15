@@ -33,8 +33,9 @@ class Settings(BaseSettings):
     # Database
     database_url: str = "sqlite:///./cropguard.db"
 
-    # Officer portal PIN (override via .env for anything beyond a local demo)
-    officer_pin: str = "karnataka_agri_2026"
+    # Officer portal PIN. No default: officer login returns 503 until the
+    # deployment sets OFFICER_PIN.
+    officer_pin: str = ""
 
     # Telegram Bot
     telegram_bot_token: str = ""
@@ -67,8 +68,9 @@ class Settings(BaseSettings):
         dotenv_settings,
         file_secret_settings,
     ):
-        # Prefer .env over OS environment variables to prevent host collision (e.g. system DEBUG='release')
-        return (init_settings, dotenv_settings, env_settings, file_secret_settings)
+        # Environment variables take priority over .env, so tests and deployments
+        # can override a committed file (for example DATABASE_URL).
+        return (init_settings, env_settings, dotenv_settings, file_secret_settings)
 
 
 @lru_cache
