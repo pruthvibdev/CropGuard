@@ -122,6 +122,30 @@ def test_healthy_precision_is_lowered_by_dangerous_errors(reports):
 
 
 @pytest.mark.unit
+def test_reports_use_one_threshold_per_sample():
+    """A crop's own threshold decides whether its rows are counted."""
+    # tomato: diseased leaf called healthy at 0.70, tomato tau 0.60 -> counted.
+    # potato: diseased leaf called healthy at 0.70, potato tau 0.90 -> abstained.
+    probs = np.array([_row(0, 0.70), _row(2, 0.70)])
+    y_true = np.array([1, 3])
+    crops = ["tomato", "potato"]
+    thresholds = np.array([0.60, 0.90])
+
+    dangerous = dangerous_error_report(probs, y_true, CLASSES, crops, thresholds)
+
+    assert dangerous["per_crop"]["tomato"] == {
+        "cases": 1,
+        "total": 1,
+        "rate": 1.0,
+    }
+    assert dangerous["per_crop"]["potato"] == {
+        "cases": 0,
+        "total": 1,
+        "rate": 0.0,
+    }
+
+
+@pytest.mark.unit
 def test_zero_denominator_returns_none():
     probs = np.array([_row(0, 0.90), _row(0, 0.80)])
     y_true = np.array([0, 0])

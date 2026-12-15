@@ -34,7 +34,7 @@ class DiagnosisResult(BaseModel):
 class DiagnosisResponse(BaseModel):
     """Full response from POST /diagnose."""
     diagnosis: DiagnosisResult
-    risk_score: float | None = Field(default=None, description="Combined risk score 0-100")
+    risk_score: float | None = Field(default=None, description="Weather-only risk score 0-100")
     risk_level: str | None = Field(default=None, description="low, medium, high, critical")
     advice: str = Field(default="", description="Treatment/prevention advice")
     language: str = Field(default="en")

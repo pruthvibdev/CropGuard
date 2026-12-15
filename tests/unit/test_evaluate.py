@@ -8,12 +8,14 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
-from ml.evaluate import (
+from ml.evaluate import (  # noqa: E402
+    MIN_RETAINED_PER_CROP,
     TemperatureScaler,
     compute_ece,
     compute_risk_coverage,
     mask_logits_by_crop,
     select_abstain_threshold,
+    select_crop_policies,
 )
 
 
@@ -27,6 +29,29 @@ def test_temperature_scaling_bounds():
     assert scaled.shape == logits.shape
     # Default temp is 1.5, logits should decrease in magnitude
     assert float(scaled.detach()[0, 0]) < float(logits[0, 0])
+
+
+@pytest.mark.unit
+def test_temperature_fit_reaches_the_grid_optimum():
+    """LBFGS must land near the NLL minimiser, not stop early."""
+    # Mostly-correct and partly-wrong high-confidence logits: NLL is minimised
+    # at an interior temperature (about 8), so the optimiser has a real target.
+    n_correct, n_wrong = 7, 3
+    logits = torch.tensor([[8.0, -8.0]] * (n_correct + n_wrong), dtype=torch.float)
+    labels = torch.tensor([0] * n_correct + [1] * n_wrong, dtype=torch.long)
+
+    def nll(t: float) -> float:
+        return float(torch.nn.functional.cross_entropy(logits / t, labels))
+
+    grid = np.arange(0.1, 20.0, 0.01)
+    best = float(min(grid, key=nll))
+    assert 1.0 < best < 19.0  # guard: the optimum must be interior
+
+    scaler = TemperatureScaler()
+    fitted = scaler.fit(logits, labels)
+
+    assert nll(fitted) <= nll(best) + 1e-4
+    assert abs(fitted - best) < 0.1
 
 
 @pytest.mark.unit
@@ -63,8 +88,8 @@ def test_compute_ece():
 
 
 @pytest.mark.unit
-def test_select_abstain_threshold():
-    """Verify selection of optimal abstain threshold meeting target accuracy."""
+def test_select_abstain_threshold_meets_the_target():
+    """A reachable 90% target is reported as met at the chosen threshold."""
     # Class 0 vs Class 1
     # Sample 0: true=0, pred=0 with 0.95 conf (correct)
     # Sample 1: true=0, pred=0 with 0.92 conf (correct)
@@ -78,13 +103,63 @@ def test_select_abstain_threshold():
     ])
     labels = np.array([0, 0, 1, 1])
 
-    # For tau < 0.88 (e.g. 0.85): includes sample 2 -> 2/3 = 66.7% accuracy < 90%
-    # For tau > 0.88 (e.g. 0.89 or 0.90): only keeps samples 0 and 1 -> 2/2 = 100% accuracy >= 90%
-    threshold = select_abstain_threshold(probs, labels, target_accuracy=0.90)
-    assert threshold >= 0.89
+    policy = select_abstain_threshold(probs, labels, target_accuracy=0.90, min_retained=2)
+
+    assert policy["target_met"] is True
+    assert policy["threshold"] >= 0.89
+    assert policy["retained"] == 2
 
     # Test risk-coverage curve
     rc = compute_risk_coverage(probs, labels, np.array([0.5, 0.9]))
     assert rc["coverage"][0] == 1.0  # 100% coverage at 0.5
     assert rc["coverage"][1] == 0.5  # 50% coverage at 0.9
     assert rc["accuracy"][1] == 1.0  # 100% accuracy on retained samples
+
+
+@pytest.mark.unit
+def test_threshold_selection_reports_an_unreachable_target():
+    """The 90% target is not silenced: target_met must be False."""
+    probs = np.array([[0.9, 0.1]] * 10)
+    labels = np.array([0, 0, 0, 0, 0, 0, 1, 1, 1, 1])  # 60% accurate at any threshold
+
+    policy = select_abstain_threshold(probs, labels, target_accuracy=0.90, min_retained=5)
+
+    assert policy["target_met"] is False
+    assert policy["retained"] >= 5
+    assert policy["accuracy"] is not None and policy["accuracy"] < 0.90
+
+
+@pytest.mark.unit
+def test_threshold_selection_respects_the_retained_minimum():
+    """Without enough retained samples no threshold may be selected."""
+    probs = np.array([[0.9, 0.1]] * 4)
+    labels = np.array([0, 0, 1, 1])
+
+    policy = select_abstain_threshold(probs, labels, target_accuracy=0.90)
+
+    assert policy["threshold"] is None
+    assert policy["target_met"] is False
+    assert policy["retained"] == 0
+    assert MIN_RETAINED_PER_CROP >= 5
+
+
+@pytest.mark.unit
+def test_crop_policies_are_selected_independently():
+    """Each crop gets its own threshold and its own target_met flag."""
+    tomato_probs = np.array([[0.95, 0.05]] * 8 + [[0.60, 0.40]] * 2)
+    tomato_labels = np.array([0] * 8 + [1] * 2)
+    pepper_probs = np.array([[0.80, 0.20]] * 8)
+    pepper_labels = np.array([0, 0, 0, 1, 1, 1, 1, 0])  # never above 75%
+
+    probs = np.vstack([tomato_probs, pepper_probs])
+    labels = np.concatenate([tomato_labels, pepper_labels])
+    crops = ["tomato"] * 10 + ["pepper"] * 8
+
+    policies = select_crop_policies(
+        probs, labels, crops, target_accuracy=0.90, min_retained=5
+    )
+
+    assert set(policies) == {"tomato", "pepper"}
+    assert policies["tomato"]["target_met"] is True
+    assert policies["pepper"]["target_met"] is False
+    assert policies["tomato"]["threshold"] != policies["pepper"]["threshold"]

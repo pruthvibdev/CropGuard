@@ -30,6 +30,9 @@ def test_weather_endpoint_valid_district(client, monkeypatch):
     assert data["region"] == "Mandya"
     assert data["temperature_c"] == 27.5
     assert data["humidity_percent"] == 82.0
+    # Real precipitation in millimetres, not a fabricated "probability".
+    assert data["precipitation_mm"] == 0.5
+    assert "rain_probability" not in data
     assert "favorable conditions" in data["disease_risk_note"].lower()
 
 

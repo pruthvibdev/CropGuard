@@ -69,6 +69,52 @@ def test_parse_calibration_has_no_defaults():
 
 
 @pytest.mark.unit
+def test_parse_crop_policies_requires_explicit_target_met():
+    data = {
+        "abstain_policy": {
+            "per_crop": {
+                "tomato": {"threshold": 0.71, "retained": 120, "target_met": True},
+                "potato": {"threshold": 0.86, "retained": 60},
+                "pepper": {"threshold": None, "retained": 0, "target_met": False},
+            }
+        }
+    }
+    policies = ds.parse_crop_policies(data)
+
+    assert policies["tomato"] == {"threshold": 0.71, "retained": 120, "target_met": True}
+    # A file that does not say target_met must never authorise advice.
+    assert policies["potato"]["target_met"] is False
+    assert policies["pepper"]["threshold"] is None
+    # Older artifacts have no per-crop policies at all.
+    assert ds.parse_crop_policies(
+        {"abstain_policy": {"recommended_threshold": 0.65}}
+    ) == {}
+
+
+@pytest.mark.unit
+def test_api_uses_each_crops_threshold(monkeypatch):
+    monkeypatch.setattr(
+        ds,
+        "_LOADED_POLICIES",
+        {
+            "tomato": {"threshold": 0.62, "retained": 100, "target_met": True},
+            "potato": {"threshold": None, "retained": 0, "target_met": False},
+        },
+    )
+    monkeypatch.setattr(ds, "_LOADED_THRESHOLD", 0.65)
+
+    assert ds.crop_threshold("tomato") == 0.62
+    # No selected threshold for potato: do not borrow the file-level one.
+    assert ds.crop_threshold("potato") is None
+    # No policy entry at all (older artifact): the file-level threshold applies.
+    assert ds.crop_threshold("pepper") == 0.65
+
+    assert ds.crop_target_met("tomato") is True
+    assert ds.crop_target_met("potato") is False
+    assert ds.crop_target_met("pepper") is False
+
+
+@pytest.mark.unit
 def test_unsupported_crop_raises_explicit_error(monkeypatch):
     monkeypatch.setattr(ds, "load_model_and_calibration", lambda: None)
     monkeypatch.setattr(ds, "_LOADED_CLASSES", ["tomato__healthy", "potato__healthy"])
@@ -92,10 +138,11 @@ def test_missing_calibration_is_an_error_not_a_guess(monkeypatch):
 
     pytest.importorskip("torch")
     monkeypatch.setattr(ds, "load_model_and_calibration", lambda: None)
-    monkeypatch.setattr(ds, "_LOADED_CLASSES", ["tomato__healthy"])
     # A loaded model requires calibration; without it the request must fail
     # rather than invent a threshold.
     monkeypatch.setattr(ds, "_LOADED_MODEL", object())
+    monkeypatch.setattr(ds, "_LOADED_CLASSES", ["tomato__healthy"])
+    monkeypatch.setattr(ds, "_LOADED_POLICIES", {})
     monkeypatch.setattr(ds, "_LOADED_TEMPERATURE", None)
     monkeypatch.setattr(ds, "_LOADED_THRESHOLD", None)
     monkeypatch.setattr(ds, "_LOADED_RUN", "exp1")

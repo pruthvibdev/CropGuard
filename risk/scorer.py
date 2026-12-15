@@ -1,17 +1,26 @@
 """
-Risk assessment engine for CropGuard.
-Calculates disease predispositions using parameters from config/<crop>/risk_params.json.
+Weather-only risk assessment engine for CropGuard.
+
+The score describes how favourable the *current weather* is for the diagnosed
+disease, using parameters from config/<crop>/risk_params.json. Model confidence
+is deliberately NOT part of it: a confident model does not make an environment
+more humid.
 
 Rule:
-Any entry without a valid 'source' must be marked TODO_VERIFY
-and excluded from the score with a visible note.
+Any entry without a valid 'source' must be marked TODO_VERIFY and excluded.
+No sourced rule, no weather, or no disease => no score (None), never a guess.
 """
 
 import json
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import List, Optional, Tuple
 
 CONFIG_DIR = Path("config")
+
+# Heuristic weights, not agronomy: the previous rule set weighted humidity and
+# temperature 30:20, rescaled here to 60:40 so weather alone spans 0-100.
+HUMIDITY_WEIGHT = 60.0
+TEMPERATURE_WEIGHT = 40.0
 
 
 def load_crop_risk_params(crop: str) -> dict:
@@ -24,69 +33,78 @@ def load_crop_risk_params(crop: str) -> dict:
 
 
 def calculate_risk_score(
-    disease_confidence: float,
-    humidity: float,
-    temperature: float,
+    humidity: Optional[float],
+    temperature: Optional[float],
     is_healthy: bool = False,
+    is_uncertain: bool = False,
     crop: str = "tomato",
     disease_name: Optional[str] = None,
-) -> Tuple[float, List[str]]:
+) -> Tuple[Optional[float], List[str]]:
     """
-    Calculate an environmental risk score (0 - 100).
+    Calculate a weather-only disease risk score (0 - 100).
 
     Returns:
-        (risk_score, unverified_notes)
+        (risk_score or None, notes)
     """
-    unverified_notes: List[str] = []
+    notes: List[str] = []
+
+    if is_uncertain:
+        notes.append("Weather risk not scored: the diagnosis is uncertain.")
+        return None, notes
 
     if is_healthy:
-        return 5.0, unverified_notes
+        notes.append("Weather risk not scored: the leaf appears healthy.")
+        return None, notes
 
-    base_risk = disease_confidence * 50.0  # Up to 50 from prediction confidence
-
-    crop_params = load_crop_risk_params(crop)
-    weather_factor = 0.0
+    if humidity is None or temperature is None:
+        notes.append("Weather risk not scored: weather unavailable.")
+        return None, notes
 
     disease_key = disease_name.lower().replace(" ", "_") if disease_name else None
+    params = load_crop_risk_params(crop).get(disease_key) if disease_key else None
 
-    # Check if crop has risk parameters for this disease
-    if disease_key and disease_key in crop_params:
-        params = crop_params[disease_key]
-        source = params.get("source")
+    if not params:
+        notes.append(
+            f"No sourced weather rule for {crop} {disease_name or 'this condition'}; "
+            "weather risk not scored."
+        )
+        return None, notes
 
-        if not source or source == "TODO_VERIFY":
-            # Strict rule: Entry without source must be marked TODO_VERIFY and EXCLUDED from calculation
-            note = f"TODO_VERIFY: Risk parameters for {crop} {disease_name} lack verified agronomy source; excluded from risk scoring."
-            unverified_notes.append(note)
-        else:
-            # Verified entry: apply crop-specific thresholds
-            crit_humidity = params.get("critical_humidity_percent", 80.0)
-            temp_range = params.get("optimal_temperature_c", [20.0, 30.0])
+    source = params.get("source")
+    if not source or source == "TODO_VERIFY":
+        notes.append(
+            f"TODO_VERIFY: Risk parameters for {crop} {disease_name} lack verified "
+            "agronomy source; excluded from risk scoring."
+        )
+        return None, notes
 
-            if humidity >= crit_humidity:
-                weather_factor += 30.0
-            elif humidity >= (crit_humidity - 15.0):
-                weather_factor += 15.0
+    critical_humidity = params.get("critical_humidity_percent")
+    temp_range = params.get("optimal_temperature_c")
+    if critical_humidity is None or not (
+        isinstance(temp_range, (list, tuple)) and len(temp_range) == 2
+    ):
+        notes.append(
+            f"TODO_VERIFY: Risk parameters for {crop} {disease_name} are incomplete; "
+            "excluded from risk scoring."
+        )
+        return None, notes
 
-            if isinstance(temp_range, (list, tuple)) and len(temp_range) == 2:
-                if temp_range[0] <= temperature <= temp_range[1]:
-                    weather_factor += 20.0
-    else:
-        # Default generalized agronomy fallback
-        if humidity > 80:
-            weather_factor += 30.0
-        elif humidity > 60:
-            weather_factor += 15.0
+    score = 0.0
+    if humidity >= critical_humidity:
+        score += HUMIDITY_WEIGHT
+    elif humidity >= (critical_humidity - 15.0):
+        score += HUMIDITY_WEIGHT / 2.0
 
-        if 20 <= temperature <= 32:
-            weather_factor += 20.0
+    if temp_range[0] <= temperature <= temp_range[1]:
+        score += TEMPERATURE_WEIGHT
 
-    total_risk = min(100.0, base_risk + weather_factor)
-    return round(total_risk, 2), unverified_notes
+    return round(min(100.0, score), 2), notes
 
 
-def get_risk_level(risk_score: float) -> str:
-    """Classify risk score into categorical levels."""
+def get_risk_level(risk_score: Optional[float]) -> Optional[str]:
+    """Classify a weather risk score (None stays None: no score, no level)."""
+    if risk_score is None:
+        return None
     if risk_score >= 75.0:
         return "critical"
     if risk_score >= 50.0:

@@ -48,6 +48,7 @@ _LOADED_MODEL = None
 _LOADED_CLASSES: List[str] = []
 _LOADED_TEMPERATURE: Optional[float] = None
 _LOADED_THRESHOLD: Optional[float] = None
+_LOADED_POLICIES: Dict[str, Dict] = {}
 _LOADED_RUN: str = ""
 _LOADED_MODE: str = "unknown"
 _CALIBRATION_SOURCE: Optional[Path] = None
@@ -113,7 +114,9 @@ def _read_json(path: Optional[Path]):
 def parse_calibration(data: dict) -> Tuple[Optional[float], Optional[float]]:
     """Return (temperature, threshold) recorded in an evaluation artifact.
 
-    Both values must be present; there is deliberately no default.
+    Both values must be present; there is deliberately no default. Older
+    artifacts carry a single ``recommended_threshold``; newer ones carry one
+    threshold per crop, in which case the lowest crop threshold is reported.
     """
     if not isinstance(data, dict):
         return None, None
@@ -121,9 +124,39 @@ def parse_calibration(data: dict) -> Tuple[Optional[float], Optional[float]]:
     policy = data.get("abstain_policy") or {}
     temperature = calibration.get("temperature", data.get("temperature"))
     threshold = policy.get("recommended_threshold", data.get("recommended_threshold"))
+    if threshold is None:
+        crop_thresholds = [
+            item["threshold"]
+            for item in parse_crop_policies(data).values()
+            if item["threshold"] is not None
+        ]
+        threshold = min(crop_thresholds) if crop_thresholds else None
     if temperature is None or threshold is None:
         return None, None
     return float(temperature), float(threshold)
+
+
+def parse_crop_policies(data: dict) -> Dict[str, Dict]:
+    """Per-crop abstain policies from an evaluation artifact.
+
+    Returns ``{}`` for older artifacts that only recorded a global
+    ``recommended_threshold``. A policy that does not explicitly say
+    ``target_met: true`` is treated as not met, so an older or truncated file
+    never authorises chemical advice.
+    """
+    policy = data.get("abstain_policy") if isinstance(data, dict) else None
+    per_crop = (policy or {}).get("per_crop") or {}
+    parsed: Dict[str, Dict] = {}
+    for crop, item in per_crop.items():
+        if not isinstance(item, dict):
+            continue
+        threshold = item.get("threshold")
+        parsed[str(crop).lower()] = {
+            "threshold": None if threshold is None else float(threshold),
+            "retained": item.get("retained"),
+            "target_met": item.get("target_met") is True,
+        }
+    return parsed
 
 
 def find_run_evaluation(
@@ -183,7 +216,7 @@ def supported_crops(class_names: Optional[List[str]] = None) -> List[str]:
 def load_model_and_calibration():
     """Load one run's classes, calibration, and weights once into memory."""
     global _LOADED_MODEL, _LOADED_CLASSES, _LOADED_TEMPERATURE, _LOADED_THRESHOLD
-    global _LOADED_RUN, _LOADED_MODE, _CALIBRATION_SOURCE, _INITIALIZED
+    global _LOADED_RUN, _LOADED_MODE, _CALIBRATION_SOURCE, _INITIALIZED, _LOADED_POLICIES
 
     if _INITIALIZED:
         return
@@ -210,6 +243,7 @@ def load_model_and_calibration():
 
     # 2. Calibration: only from the selected run's evaluation artifact
     temperature, threshold = parse_calibration(artifacts["evaluation_data"])
+    _LOADED_POLICIES = parse_crop_policies(artifacts["evaluation_data"])
     if temperature is None or threshold is None:
         _LOADED_TEMPERATURE = None
         _LOADED_THRESHOLD = None
@@ -276,9 +310,37 @@ def model_info() -> Dict:
         "threshold": _LOADED_THRESHOLD,
         "calibration_source": str(_CALIBRATION_SOURCE) if _CALIBRATION_SOURCE else None,
         "supported_crops": supported_crops(),
+        "policies": {
+            crop: {"threshold": policy["threshold"], "target_met": policy["target_met"]}
+            for crop, policy in _LOADED_POLICIES.items()
+        },
         "model_loaded": _LOADED_MODEL is not None,
         "demo_mode": _LOADED_MODEL is None,
     }
+
+
+def crop_policy(crop: str) -> Dict:
+    """Recorded abstain policy for one crop ({} when the artifact has none)."""
+    return _LOADED_POLICIES.get(crop.lower().strip(), {})
+
+
+def crop_threshold(crop: str) -> Optional[float]:
+    """This crop's selected abstain threshold.
+
+    A crop with an explicit policy entry but no selected threshold returns None
+    (no answer for that crop) instead of borrowing another crop's threshold.
+    Older artifacts have no per-crop policies, so their file-level threshold is
+    used.
+    """
+    policy = crop_policy(crop)
+    if policy:
+        threshold = policy.get("threshold")
+        return float(threshold) if threshold is not None else None
+    return _LOADED_THRESHOLD
+
+def crop_target_met(crop: str) -> bool:
+    """True only when the evaluation explicitly met the target for this crop."""
+    return crop_policy(crop).get("target_met") is True
 
 
 def mask_logits_for_crop(logits: np.ndarray, crop: str, class_names: List[str]) -> np.ndarray:
@@ -458,7 +520,13 @@ def predict_disease(image_bytes: bytes, crop: str = "tomato") -> DiagnosisResult
             )
 
         temperature = _LOADED_TEMPERATURE
-        threshold = _LOADED_THRESHOLD
+        threshold = crop_threshold(crop_lower)
+
+        if threshold is None:
+            raise CalibrationUnavailableError(
+                f"No abstain threshold available for '{crop_lower}' in run "
+                f"'{_LOADED_RUN}'."
+            )
 
         try:
             transform = T.Compose([

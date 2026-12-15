@@ -715,16 +715,21 @@ if "Farmer" in nav_choice or "ರೈತ" in nav_choice:
                         c_display = DISEASE_NAMES_KN.get(cond_name.lower(), cond_name.replace('_', ' ').title()) if is_kannada else cond_name.replace('_', ' ').title()
                         st.progress(min(1.0, t_item["confidence"]), text=f"{c_display}: {t_item['confidence']*100:.1f}%")
 
-            # 3. Weather Risk Level & Reasoning
+            # 3. Weather Risk Level & Reasoning (weather-only; may be absent)
             risk_score = result.get("risk_score")
-            risk_level = (result.get("risk_level") or "low").upper()
+            risk_level = (result.get("risk_level") or "").upper()
+            risk_title = t("weather_risk", lang_code)
+            score_label = "ಅಂಕ" if is_kannada else "Score"
+            conf_label = "ಮಾದರಿ ವಿಶ್ವಾಸಾರ್ಹತೆ" if is_kannada else "Model confidence"
             if risk_score is not None:
                 risk_lvl_disp = RISK_LEVEL_KN.get(risk_level, risk_level) if is_kannada else risk_level
-                risk_title = t("weather_risk", lang_code)
-                score_label = "ಅಂಕ" if is_kannada else "Score"
                 st.markdown(f"**{risk_title}**: `{risk_lvl_disp}` ({score_label}: {risk_score}/100)")
                 if risk_level in ("HIGH", "CRITICAL"):
                     st.info(t("favorable_weather", lang_code))
+            else:
+                st.markdown(f"**{risk_title}**: not available (weather unavailable)")
+            # Model confidence is not part of the weather score; show it apart.
+            st.caption(f"🎯 {conf_label}: {conf*100:.1f}%")
 
             # 4. Treatment & Prevention Advice
             st.markdown("### 📋 " + t("rec_advice", lang_code))
@@ -753,6 +758,16 @@ if "Farmer" in nav_choice or "ರೈತ" in nav_choice:
             f"mode: `{model_info.get('mode', '?')}` · "
             f"abstain τ: {tau} · temperature: {temp}"
         )
+        policies = model_info.get("policies") or {}
+        if policies:
+            summary = ", ".join(
+                f"{crop} {policy.get('threshold'):.2f} "
+                f"({'target met' if policy.get('target_met') else 'target not met'})"
+                for crop, policy in sorted(policies.items())
+                if isinstance(policy.get("threshold"), (int, float))
+            )
+            if summary:
+                st.caption(f"Per-crop abstain τ: {summary}")
 
 # ==============================================================================
 # PEST & SOIL SYMPTOM ASSISTANT PAGE
@@ -914,7 +929,7 @@ elif "Officer" in nav_choice or "ಅಧಿಕಾರಿ" in nav_choice:
     if not df_cases.empty:
         colA, colB, colC = st.columns(3)
         colA.metric(t("total_diag", lang_code), len(df_cases))
-        colB.metric(t("active_outbreaks", lang_code), len(df_cases[df_cases["risk_level"].isin(["high", "critical"])]))
+        colB.metric(t("active_outbreaks", lang_code), len(df_cases[df_cases["risk_level"].fillna("").astype(str).str.lower().isin(["high", "critical"])]))
         colC.metric(t("uncertain_cases", lang_code), len(df_cases[df_cases["is_uncertain"] == True]))
 
         st.markdown(f"### {t('geo_map', lang_code)}")

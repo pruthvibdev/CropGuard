@@ -70,10 +70,12 @@ class TemperatureScaler(nn.Module):
         temp = self.temperature.clamp(min=0.01)
         return logits / temp
 
-    def fit(self, logits: torch.Tensor, labels: torch.Tensor, lr: float = 0.01, max_iter: int = 50) -> float:
+    def fit(self, logits: torch.Tensor, labels: torch.Tensor, lr: float = 1.0, max_iter: int = 50) -> float:
         """Optimize temperature on validation logits to minimize Negative Log Likelihood."""
         nll_criterion = nn.CrossEntropyLoss()
-        optimizer = torch.optim.LBFGS([self.temperature], lr=lr, max_iter=max_iter)
+        optimizer = torch.optim.LBFGS(
+            [self.temperature], lr=lr, max_iter=max_iter, line_search_fn="strong_wolfe"
+        )
 
         def eval_step():
             optimizer.zero_grad()
@@ -125,7 +127,7 @@ def per_class_at_threshold(
 
     confidences = np.max(probs, axis=1)
     predictions = np.argmax(probs, axis=1)
-    retained = confidences >= threshold
+    retained = _retained_mask(confidences, threshold)
 
     for idx, name in enumerate(class_names):
         support = int(np.sum(y_true == idx))
@@ -146,8 +148,28 @@ def _rate(cases: int, total: int):
     return float(cases / total) if total else None
 
 
+MIN_RETAINED_PER_CROP = 20
+"""Minimum validation samples a crop's abstain threshold must retain.
+
+Thresholds are chosen per crop; a threshold that answers only a handful of
+leaves is not a policy, so it is not selected at all.
+"""
+
+
+def _retained_mask(confidences: np.ndarray, threshold) -> np.ndarray:
+    """Boolean retained mask for a scalar threshold or one threshold per sample."""
+    thresholds = np.asarray(threshold, dtype=float)
+    if thresholds.ndim == 0:
+        return confidences >= float(thresholds)
+    if thresholds.shape != confidences.shape:
+        raise ValueError(
+            f"threshold shape {thresholds.shape} does not match {confidences.shape}"
+        )
+    return confidences >= thresholds
+
+
 def _group_report(
-    mask: np.ndarray, denominator: np.ndarray, crops: List[str], threshold: float
+    mask: np.ndarray, denominator: np.ndarray, crops: List[str], threshold
 ) -> Dict:
     """Group a boolean error mask over its per-crop denominator."""
     per_crop = {}
@@ -161,7 +183,7 @@ def _group_report(
     cases = int(np.sum(mask))
     total = int(np.sum(denominator))
     return {
-        "threshold": float(threshold),
+        "threshold": np.asarray(threshold, dtype=float).tolist(),
         "overall": {"cases": cases, "total": total, "rate": _rate(cases, total)},
         "per_crop": per_crop,
     }
@@ -172,7 +194,7 @@ def dangerous_error_report(
     y_true: np.ndarray,
     class_names: List[str],
     crops: List[str],
-    threshold: float,
+    threshold,
 ) -> Dict:
     """Diseased leaves confidently predicted as healthy, per crop."""
     if len(y_true) == 0:
@@ -180,7 +202,7 @@ def dangerous_error_report(
 
     confidences = np.max(probs, axis=1)
     predictions = np.argmax(probs, axis=1)
-    retained = confidences >= threshold
+    retained = _retained_mask(confidences, threshold)
     is_healthy = np.array([name.endswith("__healthy") for name in class_names])
     true_healthy = is_healthy[y_true]
     predicted_healthy = is_healthy[predictions]
@@ -194,7 +216,7 @@ def false_alarm_report(
     y_true: np.ndarray,
     class_names: List[str],
     crops: List[str],
-    threshold: float,
+    threshold,
 ) -> Dict:
     """Healthy leaves confidently predicted as diseased, per crop."""
     if len(y_true) == 0:
@@ -202,7 +224,7 @@ def false_alarm_report(
 
     confidences = np.max(probs, axis=1)
     predictions = np.argmax(probs, axis=1)
-    retained = confidences >= threshold
+    retained = _retained_mask(confidences, threshold)
     is_healthy = np.array([name.endswith("__healthy") for name in class_names])
     true_healthy = is_healthy[y_true]
     predicted_healthy = is_healthy[predictions]
@@ -274,26 +296,89 @@ def compute_risk_coverage(
 
 
 def select_abstain_threshold(
-    val_probs: np.ndarray, val_labels: np.ndarray, target_accuracy: float = 0.90
-) -> float:
-    """Find the lowest confidence threshold achieving target accuracy on validation data."""
+    val_probs: np.ndarray,
+    val_labels: np.ndarray,
+    target_accuracy: float = 0.90,
+    min_retained: int = MIN_RETAINED_PER_CROP,
+) -> Dict:
+    """Choose one abstain threshold for one crop on validation data.
+
+    Returns ``{"threshold", "retained", "accuracy", "target_met"}``. The lowest
+    threshold that reaches ``target_accuracy`` while retaining at least
+    ``min_retained`` samples wins (maximal coverage). If the target is never
+    reached the best-accuracy threshold is reported with ``target_met=False``,
+    and if no threshold retains enough samples, no threshold is selected at all
+    (``threshold=None``). The 90% goal is never silently assumed to be met.
+    """
+    empty = {"threshold": None, "retained": 0, "accuracy": None, "target_met": False}
+    if len(val_labels) == 0:
+        return empty
+
     thresholds = np.linspace(0.5, 0.98, 49)
     confidences = np.max(val_probs, axis=1)
     predictions = np.argmax(val_probs, axis=1)
 
-    fallback_threshold = 0.65
-    best_acc = -1.0
-
+    eligible = []
     for tau in thresholds:
         retained = confidences >= tau
-        if np.sum(retained) > 0:
-            acc = accuracy_score(val_labels[retained], predictions[retained])
-            if acc >= target_accuracy:
-                return float(tau)
-            if acc > best_acc:
-                best_acc = acc
-                fallback_threshold = float(tau)
-    return fallback_threshold
+        count = int(np.sum(retained))
+        if count < max(1, min_retained):
+            continue
+        acc = float(accuracy_score(val_labels[retained], predictions[retained]))
+        eligible.append((float(tau), acc, count))
+
+    if not eligible:
+        return dict(empty)
+
+    meeting = [item for item in eligible if item[1] >= target_accuracy]
+    if meeting:
+        tau, acc, count = min(meeting, key=lambda item: item[0])
+        return {
+            "threshold": tau,
+            "retained": count,
+            "accuracy": acc,
+            "target_met": True,
+        }
+
+    tau, acc, count = max(eligible, key=lambda item: (item[1], -item[0]))
+    return {
+        "threshold": tau,
+        "retained": count,
+        "accuracy": acc,
+        "target_met": False,
+    }
+
+
+def select_crop_policies(
+    val_probs: np.ndarray,
+    val_labels: np.ndarray,
+    crops: List[str],
+    target_accuracy: float = 0.90,
+    min_retained: int = MIN_RETAINED_PER_CROP,
+) -> Dict[str, Dict]:
+    """Select an independent abstain threshold for every crop."""
+    crop_array = np.asarray(crops)
+    policies: Dict[str, Dict] = {}
+    for crop in sorted(set(crops)):
+        mask = crop_array == crop
+        policies[crop] = select_abstain_threshold(
+            val_probs[mask],
+            val_labels[mask],
+            target_accuracy=target_accuracy,
+            min_retained=min_retained,
+        )
+    return policies
+
+
+def sample_thresholds(
+    crops: List[str], policies: Dict[str, Dict], missing: float = 1.01
+) -> np.ndarray:
+    """One threshold per sample from its crop's policy; ``missing`` if none."""
+    values = []
+    for crop in crops:
+        tau = (policies.get(crop) or {}).get("threshold")
+        values.append(missing if tau is None else float(tau))
+    return np.asarray(values, dtype=float)
 
 
 def evaluate_model(
@@ -301,6 +386,7 @@ def evaluate_model(
     manifest_path: Path,
     out_dir: Path,
     target_accuracy: float = 0.90,
+    min_retained: int = MIN_RETAINED_PER_CROP,
 ) -> Dict:
     """Perform full calibration, crop-masked evaluation, and test split validation."""
     if torch is None:
@@ -383,12 +469,23 @@ def evaluate_model(
     calibrated_val_probs = torch.softmax(calibrated_val_logits, dim=1).detach().numpy()
     val_ece_after = compute_ece(calibrated_val_probs, val_labels.numpy()) if len(val_labels) else 0.0
 
-    # 3. Select abstain threshold on calibrated validation split
-    abstain_threshold = select_abstain_threshold(
-        calibrated_val_probs, val_labels.numpy(), target_accuracy=target_accuracy
-    ) if len(val_labels) else 0.65
+    # 3. Select one abstain threshold per crop on calibrated validation data.
+    #    A crop whose target is not reached is recorded with target_met=False
+    #    (the API then withholds chemical advice for that crop).
+    crop_policies = (
+        select_crop_policies(
+            calibrated_val_probs,
+            val_labels.numpy(),
+            val_crops,
+            target_accuracy=target_accuracy,
+            min_retained=min_retained,
+        )
+        if len(val_labels)
+        else {}
+    )
 
-    # 4. Apply learned temperature and threshold to held-out field test split
+    # 4. Apply the learned temperature and each sample's crop threshold to the
+    #    held-out field test split.
     calibrated_test_logits = scaler(test_masked_logits)
     calibrated_test_probs = torch.softmax(calibrated_test_logits, dim=1).detach().numpy()
     test_y_true = test_labels.numpy()
@@ -396,7 +493,8 @@ def evaluate_model(
     test_confidences = np.max(calibrated_test_probs, axis=1) if len(test_y_true) else np.array([])
     test_preds = np.argmax(calibrated_test_probs, axis=1) if len(test_y_true) else np.array([])
 
-    retained_mask = test_confidences >= abstain_threshold if len(test_y_true) else np.array([])
+    test_thresholds = sample_thresholds(test_crops, crop_policies) if len(test_y_true) else np.array([])
+    retained_mask = _retained_mask(test_confidences, test_thresholds) if len(test_y_true) else np.array([])
     test_coverage = float(np.mean(retained_mask)) if len(test_y_true) else 0.0
 
     if np.sum(retained_mask) > 0:
@@ -423,7 +521,12 @@ def evaluate_model(
         })
         for crop_name, group in df_test_eval.groupby("crop"):
             c_acc = accuracy_score(group["y_true"], group["y_pred"])
-            c_retained = group["conf"] >= abstain_threshold
+            crop_tau = (crop_policies.get(crop_name) or {}).get("threshold")
+            c_retained = (
+                group["conf"] >= float(crop_tau)
+                if crop_tau is not None
+                else np.zeros(len(group), dtype=bool)
+            )
             c_cov = float(np.mean(c_retained))
             c_acc_thresh = (
                 float(accuracy_score(group["y_true"][c_retained], group["y_pred"][c_retained]))
@@ -437,15 +540,15 @@ def evaluate_model(
                 "accuracy_at_abstain": c_acc_thresh,
             }
 
-    # 6. Selective classification reports at the chosen threshold
+    # 6. Selective classification reports at each crop's selected threshold
     per_class_report = per_class_at_threshold(
-        calibrated_test_probs, test_y_true, classes, abstain_threshold
+        calibrated_test_probs, test_y_true, classes, test_thresholds
     )
     dangerous_errors = dangerous_error_report(
-        calibrated_test_probs, test_y_true, classes, test_crops, abstain_threshold
+        calibrated_test_probs, test_y_true, classes, test_crops, test_thresholds
     )
     false_alarms = false_alarm_report(
-        calibrated_test_probs, test_y_true, classes, test_crops, abstain_threshold
+        calibrated_test_probs, test_y_true, classes, test_crops, test_thresholds
     )
 
     # 7. Risk-coverage curve
@@ -466,7 +569,9 @@ def evaluate_model(
             "test_ece_after": test_ece_after,
         },
         "abstain_policy": {
-            "recommended_threshold": float(abstain_threshold),
+            "target_accuracy": target_accuracy,
+            "min_retained_per_crop": min_retained,
+            "per_crop": crop_policies,
             "test_coverage": test_coverage,
             "test_accuracy_at_threshold": test_acc_at_threshold,
             "per_class_recall_at_threshold": {
@@ -491,7 +596,7 @@ def evaluate_model(
     if rc_data:
         plt.figure(figsize=(7, 5))
         plt.plot(rc_data["coverage"], rc_data["accuracy"], marker="o", markersize=3, label="Calibrated Model")
-        plt.axvline(x=test_coverage, color="r", linestyle="--", label=f"Selected Threshold ({abstain_threshold:.2f})")
+        plt.axvline(x=test_coverage, color="r", linestyle="--", label=f"Selected per-crop thresholds (coverage {test_coverage:.2f})")
         plt.xlabel("Coverage (Fraction of Answered Inferences)")
         plt.ylabel("Accuracy on Answered Samples")
         plt.title("Risk-Coverage Curve (Field Test Split)")
@@ -510,6 +615,7 @@ def main():
     parser.add_argument("--manifest", type=Path, default=Path("data/processed/manifest.csv"))
     parser.add_argument("--out-dir", type=Path, default=Path("runs/eval1"))
     parser.add_argument("--target-accuracy", type=float, default=0.90)
+    parser.add_argument("--min-retained", type=int, default=MIN_RETAINED_PER_CROP)
     args = parser.parse_args()
 
     evaluate_model(
@@ -517,6 +623,7 @@ def main():
         manifest_path=args.manifest,
         out_dir=args.out_dir,
         target_accuracy=args.target_accuracy,
+        min_retained=args.min_retained,
     )
 
 

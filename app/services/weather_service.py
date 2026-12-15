@@ -114,7 +114,7 @@ def get_weather(region: str) -> WeatherResponse:
         region=district_info["name"],
         temperature_c=temp,
         humidity_percent=humidity,
-        rain_probability=min(1.0, precip / 10.0) if precip > 0 else 0.0,
+        precipitation_mm=precip,
         wind_speed_kmh=wind_speed,
         description=f"Current: {temp}°C, Humidity: {humidity}%",
         disease_risk_note=risk_note,

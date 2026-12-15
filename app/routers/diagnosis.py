@@ -2,23 +2,30 @@
 Diagnosis endpoints for disease and pest detection.
 """
 
+import logging
+
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models.diagnosis import DiagnosisRecord
 from app.schemas.diagnosis import DiagnosisResponse
-from app.services.advice_service import get_advice
+from app.services.advice_service import NO_KANNADA_NOTICE, get_advice
 from app.services.disease_service import (
     CalibrationUnavailableError,
     InvalidImageError,
     UnsupportedCropError,
+    crop_target_met,
     predict_disease,
 )
 from app.services.weather_service import get_weather
 from risk.scorer import calculate_risk_score, get_risk_level
 
+logger = logging.getLogger("CropGuard.Diagnosis")
+
 router = APIRouter(prefix="/diagnose", tags=["Diagnosis"])
+
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 
 
 @router.post("", response_model=DiagnosisResponse)
@@ -33,7 +40,13 @@ def diagnose_leaf(
     Upload a leaf photo to diagnose disease or pest issues.
     Stores record anonymously in SQLite (crop, disease, confidence, district, uncertain flag, timestamp).
     """
-    image_bytes = image.file.read()
+    image_bytes = image.file.read(MAX_UPLOAD_BYTES + 1)
+    if len(image_bytes) > MAX_UPLOAD_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail=f"Image is larger than the {MAX_UPLOAD_BYTES // (1024 * 1024)} MB upload limit.",
+        )
+
     try:
         diagnosis_result = predict_disease(image_bytes, crop=crop)
     except (UnsupportedCropError, InvalidImageError) as exc:
@@ -41,23 +54,25 @@ def diagnose_leaf(
     except CalibrationUnavailableError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
-    # 1. Fetch weather context if region is provided (gracefully fallback if weather API fails)
-    humidity = 65.0
-    temperature = 26.0
+    # 1. Fetch weather context if a region is given. No invented defaults: if
+    #    the district is unknown or Open-Meteo fails, the risk score stays None.
+    humidity = None
+    temperature = None
     if region:
         try:
             w_res = get_weather(region)
             humidity = w_res.humidity_percent
             temperature = w_res.temperature_c
-        except Exception:
-            pass  # Keep standard defaults for risk calculation if weather unavailable
+        except Exception as exc:
+            logger.warning("Weather unavailable for %s: %s", region, exc)
 
-    # 2. Compute risk score with source validation
+    # 2. Weather-only risk score with source validation (None when it cannot be
+    #    justified — the model confidence is reported separately).
     risk_score, unverified_notes = calculate_risk_score(
-        disease_confidence=diagnosis_result.confidence,
         humidity=humidity,
         temperature=temperature,
         is_healthy=diagnosis_result.is_healthy,
+        is_uncertain=diagnosis_result.is_uncertain,
         crop=crop,
         disease_name=diagnosis_result.disease_name,
     )
@@ -74,13 +89,25 @@ def diagnose_leaf(
             advice_text = "ನಿಮ್ಮ ಬೆಳೆ ಆರೋಗ್ಯಕರವಾಗಿದೆ! ಸಾಮಾನ್ಯ ಆರೈಕೆಯನ್ನು ಮುಂದುವರಿಸಿ."
         else:
             advice_text = "Crop appears healthy. Continue regular field monitoring."
-    else:
+    elif crop_target_met(crop):
         advice_res = get_advice(
             disease_name=diagnosis_result.disease_name or "",
             crop=crop,
             language=language,
         )
         advice_text = advice_res.treatment
+    else:
+        # The evaluation did not reach its accuracy target for this crop, so no
+        # chemical name or dosage is returned — not even for scripted demo
+        # results. The likely disease and a referral are still useful.
+        disease_label = (diagnosis_result.disease_name or "uncertain condition").replace("_", " ").title()
+        advice_text = (
+            f"Possible {disease_label}. Model accuracy for {crop} has not reached the "
+            "safety target, so no chemical treatment or dosage is shown. Please confirm "
+            "with your local agricultural officer (Raitha Samparka Kendra)."
+        )
+        if language == "kn":
+            advice_text += NO_KANNADA_NOTICE
 
     # 4. Anonymously persist in SQLite database (NO user identity, NO GPS)
     district_clean = region.strip() if region else None
