@@ -19,6 +19,7 @@ Features:
 """
 
 import json
+import sys
 from datetime import datetime
 from pathlib import Path
 
@@ -26,6 +27,13 @@ import pandas as pd
 import requests
 import streamlit as st
 import streamlit.components.v1 as components
+
+# ``streamlit run dashboard/app.py`` puts dashboard/ first on sys.path, where
+# app.py would shadow the repository's ``app`` package. Put the project root
+# ahead of it so the shared services are importable.
+_PROJECT_ROOT = Path(__file__).resolve().parents[1]
+if str(_PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(_PROJECT_ROOT))
 
 from app.services.image_utils import resize_image_max_800
 
