@@ -99,3 +99,7 @@ Baseline: lab-only training (PlantVillage), tested on PlantDoc field-proxy image
 
 `—` means no artifact recorded that value; `n/a` means the
 denominator was zero. Runs shown: `exp1`.
+
+## Artifact warnings
+
+- ⚠️ `exp1` (`runs/eval1`): evaluation is missing a manifest hash, so it cannot be tied to the training manifest.

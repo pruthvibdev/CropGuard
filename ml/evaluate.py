@@ -12,7 +12,10 @@ Features:
 - Exporting risk-coverage curves and calibration metrics
 """
 
+from __future__ import annotations
+
 import argparse
+import hashlib
 import json
 from pathlib import Path
 from typing import Dict, List, Tuple
@@ -24,12 +27,11 @@ from PIL import Image
 try:
     import torch
     import torch.nn as nn
-except ImportError:
+    _ML_IMPORT_ERROR = None
+except ImportError as exc:  # pragma: no cover - exercised by tests without torch
     torch = None
-    class _DummyModule:
-        pass
-    nn = _DummyModule()
-    nn.Module = object
+    nn = None
+    _ML_IMPORT_ERROR = exc
 
 try:
     from sklearn.metrics import accuracy_score, classification_report
@@ -59,10 +61,15 @@ except ImportError:
     plt = None
 
 
-class TemperatureScaler(nn.Module):
+class TemperatureScaler(nn.Module if nn is not None else object):
     """Post-hoc temperature scaling calibration module."""
 
     def __init__(self):
+        if torch is None:
+            raise ImportError(
+                "Temperature scaling requires PyTorch. "
+                "Install the ML dependencies with: pip install -r requirements-ml.txt"
+            ) from _ML_IMPORT_ERROR
         super().__init__()
         self.temperature = nn.Parameter(torch.ones(1) * 1.5)
 
@@ -381,18 +388,64 @@ def sample_thresholds(
     return np.asarray(values, dtype=float)
 
 
+def file_sha256(path: Path) -> str:
+    """SHA-256 of a file, or ``"none"`` when it does not exist."""
+    if not path.exists():
+        return "none"
+    hasher = hashlib.sha256()
+    with open(path, "rb") as handle:
+        while chunk := handle.read(65536):
+            hasher.update(chunk)
+    return hasher.hexdigest()
+
+
+def verify_manifest(
+    manifest_path: Path, model_path: Path, allow_mismatch: bool = False
+) -> Dict:
+    """Check the evaluation manifest against the one the model was trained on.
+
+    A model evaluated on a different manifest than it was trained on produces
+    numbers that describe neither dataset, so the mismatch is an error unless
+    the caller explicitly allows it (and then it is recorded in the results).
+    """
+    manifest_sha = file_sha256(manifest_path)
+    run_args_path = Path(model_path).parent / "run_args.json"
+    run_args = {}
+    if run_args_path.is_file():
+        with open(run_args_path, "r", encoding="utf-8") as handle:
+            run_args = json.load(handle)
+
+    recorded = run_args.get("manifest_sha256")
+    mismatch = bool(recorded and recorded != "none" and recorded != manifest_sha)
+    if mismatch and not allow_mismatch:
+        raise ValueError(
+            f"Manifest {manifest_path} ({manifest_sha}) is not the manifest the "
+            f"model was trained on ({recorded} in {run_args_path}). Re-run with "
+            "--allow-manifest-mismatch only if that is intentional."
+        )
+
+    return {
+        "manifest_sha256": manifest_sha,
+        "run_args_manifest_sha256": recorded,
+        "mismatch": mismatch,
+        "allow_mismatch": bool(allow_mismatch),
+    }
+
+
 def evaluate_model(
     model_path: Path,
     manifest_path: Path,
     out_dir: Path,
     target_accuracy: float = 0.90,
     min_retained: int = MIN_RETAINED_PER_CROP,
+    allow_mismatch: bool = False,
 ) -> Dict:
     """Perform full calibration, crop-masked evaluation, and test split validation."""
     if torch is None:
         raise ImportError("PyTorch and required ML dependencies are not installed.")
 
     out_dir.mkdir(parents=True, exist_ok=True)
+    manifest_check = verify_manifest(manifest_path, model_path, allow_mismatch)
     df = pd.read_csv(manifest_path)
     df["full_class"] = df["crop"] + "__" + df["disease"]
     classes_path = model_path.parent / "classes.json"
@@ -560,7 +613,9 @@ def evaluate_model(
             "name": Path(model_path).parent.name,
             "model_path": str(model_path),
             "manifest_path": str(manifest_path),
+            "manifest_sha256": manifest_check["manifest_sha256"],
         },
+        "manifest_check": manifest_check,
         "calibration": {
             "temperature": optimal_temperature,
             "val_ece_before": val_ece_before,
@@ -609,21 +664,42 @@ def evaluate_model(
     return results
 
 
-def main():
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="CropGuard Model Evaluation & Calibration")
-    parser.add_argument("--model-path", type=Path, required=True)
+    parser.add_argument(
+        "--model-path",
+        type=Path,
+        default=Path("runs/exp1/best_model.pth"),
+        help="Model weights; classes.json and run_args.json are read from its folder",
+    )
     parser.add_argument("--manifest", type=Path, default=Path("data/processed/manifest.csv"))
-    parser.add_argument("--out-dir", type=Path, default=Path("runs/eval1"))
+    parser.add_argument(
+        "--out-dir",
+        type=Path,
+        default=None,
+        help="Where to write evaluation_results.json (default: the model's own folder)",
+    )
     parser.add_argument("--target-accuracy", type=float, default=0.90)
     parser.add_argument("--min-retained", type=int, default=MIN_RETAINED_PER_CROP)
-    args = parser.parse_args()
+    parser.add_argument(
+        "--allow-manifest-mismatch",
+        action="store_true",
+        help="Evaluate even if the manifest differs from the training manifest (recorded)",
+    )
+    return parser
+
+
+def main():
+    args = build_parser().parse_args()
+    out_dir = args.out_dir if args.out_dir is not None else args.model_path.parent
 
     evaluate_model(
         model_path=args.model_path,
         manifest_path=args.manifest,
-        out_dir=args.out_dir,
+        out_dir=out_dir,
         target_accuracy=args.target_accuracy,
         min_retained=args.min_retained,
+        allow_mismatch=args.allow_manifest_mismatch,
     )
 
 

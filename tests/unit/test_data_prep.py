@@ -146,3 +146,46 @@ def test_verify_per_class_coverage_warning():
     assert len(warnings) == 1
     assert "tomato__early_blight" in warnings[0]
 
+
+@pytest.mark.unit
+def test_missing_imagehash_is_an_error_not_a_silent_skip(monkeypatch):
+    """Without imagehash the dedupe step must fail loudly, not quietly pass (item 26)."""
+    import ml.data_prep as data_prep
+
+    monkeypatch.setattr(data_prep, "imagehash", None)
+    records = [
+        {
+            "path": "field.jpg",
+            "crop": "tomato",
+            "disease": "healthy",
+            "source": "own",
+            "domain": "field",
+            "plot_id": "p1",
+            "phash": None,
+        }
+    ]
+
+    with pytest.raises(ImportError, match="imagehash"):
+        filter_and_cluster_perceptual(records)
+
+
+@pytest.mark.unit
+def test_prepare_dataset_requires_imagehash_before_writing(tmp_path, monkeypatch):
+    import ml.data_prep as data_prep
+
+    monkeypatch.setattr(data_prep, "imagehash", None)
+    config = tmp_path / "sources.json"
+    config.write_text(json.dumps({"own": "field"}), encoding="utf-8")
+    manifest = tmp_path / "manifest.csv"
+
+    with pytest.raises(ImportError, match="imagehash"):
+        data_prep.prepare_dataset(
+            raw_dir=tmp_path / "raw",
+            config_sources_path=config,
+            out_manifest_path=manifest,
+            report_path=tmp_path / "report.json",
+        )
+
+    assert not manifest.exists()
+
+

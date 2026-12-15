@@ -99,6 +99,10 @@ class CalibrationUnavailableError(RuntimeError):
     """Raised when the selected run has no usable calibration artifact."""
 
 
+class AmbiguousEvaluationError(ValueError):
+    """Raised when more than one evaluation artifact claims the same run name."""
+
+
 def _first_existing(paths: List[Path]) -> Optional[Path]:
     for path in paths:
         if path.is_file():
@@ -168,20 +172,32 @@ def parse_crop_policies(data: dict) -> Dict[str, Dict]:
 def find_run_evaluation(
     run_name: str, runs_dir: Path = Path("runs")
 ) -> Tuple[Optional[Path], dict]:
-    """Find the evaluation artifact whose ``run.name`` names this training run.
+    """Find the evaluation artifact that belongs to this training run.
 
-    Evaluation may live outside the training directory (exp1 -> runs/eval1), so
-    every evaluation file is checked by its recorded run name.
+    Preference order: the run's own directory, then the single evaluation file
+    elsewhere whose ``run.name`` names this run. Two candidates are an error
+    rather than an arbitrary pick, because the two would give different
+    calibration and threshold numbers for the same weights.
     """
+    direct = runs_dir / run_name / "evaluation_results.json"
+    direct_data = _read_json(direct)
+    if isinstance(direct_data, dict):
+        return direct, direct_data
+
+    matches: List[Path] = []
     for path in sorted(runs_dir.glob("*/evaluation_results.json")):
         data = _read_json(path)
         if isinstance(data, dict) and (data.get("run") or {}).get("name") == run_name:
-            return path, data
+            matches.append(path)
 
-    direct = runs_dir / run_name / "evaluation_results.json"
-    data = _read_json(direct)
-    if isinstance(data, dict):
-        return direct, data
+    if len(matches) > 1:
+        listed = ", ".join(str(path) for path in matches)
+        raise AmbiguousEvaluationError(
+            f"Run '{run_name}' has {len(matches)} evaluation artifacts ({listed}). "
+            "Keep exactly one so calibration is unambiguous."
+        )
+    if matches:
+        return matches[0], _read_json(matches[0]) or {}
     return None, {}
 
 

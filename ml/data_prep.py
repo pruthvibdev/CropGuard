@@ -73,6 +73,15 @@ def compute_phash(filepath: Path) -> str | None:
         return None
 
 
+def require_imagehash() -> None:
+    """Deduplication is a pipeline guarantee, so a missing imagehash is fatal."""
+    if imagehash is None:
+        raise ImportError(
+            "Perceptual deduplication requires the 'imagehash' package. "
+            "Install the ML dependencies with: pip install -r requirements-ml.txt"
+        )
+
+
 def verify_image(filepath: Path) -> bool:
     """Verify that an image is valid and not corrupted."""
     try:
@@ -104,10 +113,13 @@ def filter_and_cluster_perceptual(
         (filtered_records, dropped_cross_domain_count, num_field_clusters)
     """
     has_any_phash = any(r.get("phash") for r in records)
-    if (imagehash is None and not has_any_phash) or not records:
-        for idx, rec in enumerate(records):
-            rec["cluster_id"] = f"cluster_{idx}"
+    if not records:
         return records, 0, 0
+    if imagehash is None and not has_any_phash:
+        raise ImportError(
+            "Perceptual deduplication requires the 'imagehash' package. "
+            "Install the ML dependencies with: pip install -r requirements-ml.txt"
+        )
 
     lab_records = [r for r in records if r["domain"] == "lab"]
     field_records = [r for r in records if r["domain"] == "field"]
@@ -349,6 +361,7 @@ def prepare_dataset(
     seed: int = 42,
 ) -> pd.DataFrame:
     """Scan raw images, deduplicate, cluster, split, check coverage, and export report."""
+    require_imagehash()
     source_to_domain = load_domain_mapping(config_sources_path)
 
     own_metadata = {}

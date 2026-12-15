@@ -51,27 +51,50 @@ def load(path: Path) -> dict | None:
 
 
 def collect() -> dict[str, Entry]:
-    """Map run name -> {'train': ..., 'eval': ...} artifacts."""
+    """Map run name -> {'train': ..., 'eval': ...} artifacts.
+
+    An evaluation belongs to the run named in its ``run.name``. The run's own
+    directory wins; otherwise exactly one external evaluation may claim it. Two
+    candidates are an error: picking one silently would mix calibration from one
+    evaluation with weights from another.
+    """
     if not RUNS.is_dir():
         raise SystemExit(f"no runs/ directory at {RUNS}")
 
+    run_dirs = sorted(p for p in RUNS.iterdir() if p.is_dir())
     entries: dict[str, Entry] = {}
-    for run_dir in sorted(p for p in RUNS.iterdir() if p.is_dir()):
-        metrics = load(run_dir / "metrics.json")
-        results = load(run_dir / "evaluation_results.json")
-        if metrics is None and results is None:
-            continue
 
+    for run_dir in run_dirs:
+        metrics = load(run_dir / "metrics.json")
         if metrics is not None:
             entries.setdefault(run_dir.name, {})["train"] = {
                 "metrics": metrics,
                 "args": load(run_dir / "run_args.json") or {},
             }
-        if results is not None:
-            name = (results.get("run") or {}).get("name") or run_dir.name
-            entry = entries.setdefault(name, {})
-            entry["eval"] = results
-            entry["eval_dir"] = run_dir.name
+
+    candidates: dict[str, list[tuple[str, dict]]] = {}
+    for run_dir in run_dirs:
+        results = load(run_dir / "evaluation_results.json")
+        if results is None:
+            continue
+        name = (results.get("run") or {}).get("name") or run_dir.name
+        candidates.setdefault(name, []).append((run_dir.name, results))
+
+    for name, found in candidates.items():
+        direct = [item for item in found if item[0] == name]
+        if direct:
+            chosen = direct[0]
+        elif len(found) == 1:
+            chosen = found[0]
+        else:
+            dirs = ", ".join(f"runs/{directory}" for directory, _ in found)
+            raise SystemExit(
+                f"Run '{name}' has {len(found)} evaluation artifacts ({dirs}). "
+                "Keep exactly one so the table is unambiguous."
+            )
+        entry = entries.setdefault(name, {})
+        entry["eval"] = chosen[1]
+        entry["eval_dir"] = chosen[0]
     return entries
 
 
@@ -85,6 +108,29 @@ def args(entry: Entry) -> dict:
 
 def evaluation(entry: Entry) -> dict:
     return entry.get("eval") or {}
+
+
+def manifest_warnings(entries: dict[str, Entry]) -> list[str]:
+    """Flag evaluations that cannot be tied to the manifest they measured."""
+    warnings: list[str] = []
+    for name, entry in sorted(entries.items()):
+        data = evaluation(entry)
+        if not data:
+            continue
+        run_info = data.get("run") or {}
+        check = data.get("manifest_check") or {}
+        where = entry.get("eval_dir") or name
+        if check.get("mismatch"):
+            warnings.append(
+                f"`{name}` (`runs/{where}`): manifest mismatch was allowed; these "
+                "numbers describe a different manifest than the model was trained on."
+            )
+        elif not run_info.get("manifest_sha256"):
+            warnings.append(
+                f"`{name}` (`runs/{where}`): evaluation is missing a manifest hash, "
+                "so it cannot be tied to the training manifest."
+            )
+    return warnings
 
 
 def rate_cell(node: dict | None) -> str:
@@ -309,6 +355,14 @@ def main() -> None:
         + ".",
         "",
     ]
+
+    warnings = manifest_warnings(entries)
+    if warnings:
+        lines += ["## Artifact warnings", ""]
+        lines += [f"- ⚠️ {warning}" for warning in warnings]
+        lines.append("")
+        for warning in warnings:
+            print(f"WARNING: {warning}")
 
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text("\n".join(lines), encoding="utf-8")

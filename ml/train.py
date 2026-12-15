@@ -37,8 +37,27 @@ try:
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
-except ImportError:
+    _ML_IMPORT_ERROR = None
+except ImportError as exc:  # pragma: no cover - exercised by tests without torch
     torch = None
+    nn = None
+    DataLoader = None
+    # Plain object keeps the dataset class definition importable; __getitem__
+    # and train_model still require torch and say so explicitly.
+    Dataset = object
+    T = None
+    timm = None
+    plt = None
+    accuracy_score = classification_report = confusion_matrix = f1_score = None
+    _ML_IMPORT_ERROR = exc
+
+
+def _require_ml_dependencies() -> None:
+    if torch is None:
+        raise ImportError(
+            "PyTorch and the ML dependencies are required for training. "
+            "Install them with: pip install -r requirements-ml.txt"
+        ) from _ML_IMPORT_ERROR
 
 
 def seed_everything(seed: int = 42) -> None:
@@ -173,8 +192,7 @@ def train_model(
     dry_run: bool = False,
 ) -> Dict:
     """Execute training run and save artifacts."""
-    if torch is None:
-        raise ImportError("PyTorch and required ML dependencies are not installed.")
+    _require_ml_dependencies()
 
     seed_everything(seed)
     out_dir.mkdir(parents=True, exist_ok=True)

@@ -109,7 +109,8 @@ def test_defaults_still_point_at_the_baseline_manifest(monkeypatch):
         "evaluate_model",
     )
     assert evaluate["manifest_path"] == BASELINE
-    assert evaluate["out_dir"] == Path("runs/eval1")
+    # Without --out-dir, results are written next to the evaluated model.
+    assert evaluate["out_dir"] == Path("runs/exp1")
 
     prep = _invoke("ml.data_prep", [], monkeypatch, "prepare_dataset")
     assert prep["out_manifest_path"] == BASELINE
