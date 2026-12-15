@@ -1,8 +1,8 @@
 """
-Crop & Soil Symptom Assistant Router.
+Symptom Assistant Router (disease symptoms only).
 
 Enables text-based symptom Q&A for farmers without needing an image.
-Matches described symptoms against UAS Bangalore, ICAR, and agronomic guidelines.
+Matches described symptoms against the entries in kb/diseases.json.
 """
 
 import json
@@ -111,7 +111,7 @@ DISCLAIMER_TEXT_KN = "ಮಾದರಿ ಸಲಹೆಗಳು ಕೃಷಿ ವಿ�
 
 class SymptomQueryRequest(BaseModel):
     crop: str = Field(..., description="Crop name: tomato, potato, pepper, ragi")
-    symptoms: str = Field(..., min_length=3, description="Description of symptoms observed on plant or soil")
+    symptoms: str = Field(..., min_length=3, description="Description of disease symptoms observed on the plant")
     language: str = Field(default="en", pattern="^(en|kn)$")
 
 

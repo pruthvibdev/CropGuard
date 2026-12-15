@@ -86,7 +86,7 @@ STRINGS = {
     "empty_prompt": {"en": "Upload a photo and click 'Analyze' to inspect diagnosis and risk scores.", "kn": "ರೋಗ ಪತ್ತೆಹಚ್ಚಲು ಫೋಟೋ ಅಪ್‌ಲೋಡ್ ಮಾಡಿ 'ರೋಗ ಪರೀಕ್ಷಿಸಿ' ಒತ್ತಿ."},
     "disclaimer": {"en": "🛡️ Disclaimer: Prototype trained on public datasets; not a substitute for an agricultural officer.", "kn": "🛡️ ಎಚ್ಚರಿಕೆ: ಇದು ಸಾರ್ವಜನಿಕ ದತ್ತಾಂಶದಿಂದ ತರಬೇತಿ ಪಡೆದ ಮಾದರಿಯಾಗಿದ್ದು, ಕೃಷಿ ಅಧಿಕಾರಿಗೆ ಪರ್ಯಾಯವಲ್ಲ."},
     "field_disclaimer": {"en": "Prototype trained on public lab images plus web-scraped field-proxy images. Not validated on real farms. Always confirm with a local agricultural officer.", "kn": "ಈ ಪ್ರೋಟೋಟೈಪ್ ಸಾರ್ವಜನಿಕ ಪ್ರಯೋಗಾಲಯ ಚಿತ್ರಗಳು ಮತ್ತು ವೆಬ್‌ನಿಂದ ಸಂಗ್ರಹಿಸಿದ ಕ್ಷೇತ್ರ-ಪ್ರಾತಿನಿಧ್ಯ ಚಿತ್ರಗಳ ಮೇಲೆ ತರಬೇತಿ ಪಡೆದಿದೆ. ನಿಜವಾದ ಕೃಷಿ ಕ್ಷೇತ್ರಗಳಲ್ಲಿ ಪರಿಶೀಲಿಸಲಾಗಿಲ್ಲ. ಯಾವಾಗಲೂ ಸ್ಥಳೀಯ ಕೃಷಿ ಅಧಿಕಾರಿಯೊಂದಿಗೆ ದೃಢೀಕರಿಸಿ."},
-    "symptom_assistant_title": {"en": "💬 CropGuard Pest & Soil Symptom Assistant", "kn": "💬 ಕ್ರಾಪ್‌ಗಾರ್ಡ್ ಕೀಟ ಮತ್ತು ಮಣ್ಣಿನ ರೋಗ ಲಕ್ಷಣ ಸಹಾಯಕ"},
+    "symptom_assistant_title": {"en": "💬 CropGuard Symptom Assistant", "kn": "💬 ಕ್ರಾಪ್‌ಗಾರ್ಡ್ ರೋಗ ಲಕ್ಷಣ ಸಹಾಯಕ"},
     "symptom_assistant_sub": {"en": "Grounded agronomic guidance based on observed field symptoms without an image", "kn": "ಫೋಟೋ ಇಲ್ಲದೆಯೂ ರೋಗ ಲಕ್ಷಣಗಳನ್ನು ವಿವರಿಸಿ ಕೃಷಿ ವಿಜ್ಞಾನ ಸಲಹೆ ಪಡೆಯಿರಿ"},
     "describe_symptoms": {"en": "1. Describe Symptoms", "kn": "1. ರೋಗ ಲಕ್ಷಣಗಳನ್ನು ವಿವರಿಸಿ"},
     "sample_symptoms": {"en": "Sample Symptoms:", "kn": "ಮಾದರಿ ಲಕ್ಷಣಗಳು:"},
@@ -520,13 +520,13 @@ st.markdown(f"""
 if st.session_state["auth_role"] == "farmer":
     nav_options = [
         "🌾 Farmer Page / ರೈತರ ಪುಟ",
-        "💬 Symptom & Soil Assistant / ರೋಗ ಲಕ್ಷಣ ಸಹಾಯಕ"
+        "💬 Symptom Assistant / ರೋಗ ಲಕ್ಷಣ ಸಹಾಯಕ"
     ]
 else:
     nav_options = [
         "🏛️ Officer Analytics / ಅಧಿಕಾರಿ ವಿಶ್ಲೇಷಣೆ",
         "🌾 Farmer Page / ರೈತರ ಪುಟ",
-        "💬 Symptom & Soil Assistant / ರೋಗ ಲಕ್ಷಣ ಸಹಾಯಕ"
+        "💬 Symptom Assistant / ರೋಗ ಲಕ್ಷಣ ಸಹಾಯಕ"
     ]
 
 nav_choice = st.radio(
