@@ -39,6 +39,7 @@ field_img_003.jpg,plot_mysore_03,2026-10-14,rainfed
    - Identical image files (exact byte match) are identified via SHA-256 hash. Only one instance is preserved.
 2. **Perceptual Near-Duplicate Clustering (`imagehash`)**:
    - Perceptual hash (`dhash` or `phash`) is computed for every valid image across all sources.
+   - `imagehash` is required: if it is not installed, preparation stops with an `ImportError` instead of silently skipping deduplication.
    - Images within a Hamming distance threshold $\le 4$ are clustered into a connected component (near-duplicate cluster).
    - **Critical Rule**: All members of a near-duplicate cluster are treated as an atomic group during dataset splitting. They **never** cross between different splits (e.g., train and test).
 

@@ -37,17 +37,7 @@ class Settings(BaseSettings):
     # deployment sets OFFICER_PIN.
     officer_pin: str = ""
 
-    # Telegram Bot
-    telegram_bot_token: str = ""
-
-    # Weather API
-    owm_api_key: str = ""
-
-    # Translation
-    google_translate_api_key: str = ""
-
     # ML Model
-    model_path: str = "ml/weights/best_model.pth"
     # Training run whose artifacts (classes, weights, evaluation) drive inference.
     # Override with the CROPGUARD_RUN environment variable.
     cropguard_run: str = "exp1"
