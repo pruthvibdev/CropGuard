@@ -129,14 +129,23 @@ def query_symptoms(payload: SymptomQueryRequest):
 
     is_uncertain = len(matches) == 0 or (matches and matches[0].confidence_score < 0.5)
 
-    # Localize match details when language is Kannada
+    # Localize match details when language is Kannada. Advice keys are
+    # crop-scoped, so a potato match can never show tomato treatment text.
     if payload.language == "kn":
-        from app.services.advice_service import get_localized_string
+        from app.services.advice_service import get_localized_disease_string
+
         for m in matches:
-            d_key = f"disease_{m.disease_id.lower()}"
-            m.disease_name = get_localized_string(d_key, language="kn", default=m.disease_name)
-            m.treatment = get_localized_string(f"{d_key}_treatment", language="kn", default=m.treatment)
-            m.prevention = get_localized_string(f"{d_key}_prevention", language="kn", default=m.prevention)
+            disease = m.disease_id.lower()
+            crop = m.crop.lower()
+            m.disease_name = get_localized_disease_string(
+                disease, crop, None, "kn", m.disease_name
+            )
+            m.treatment = get_localized_disease_string(
+                disease, crop, "treatment", "kn", m.treatment
+            )
+            m.prevention = get_localized_disease_string(
+                disease, crop, "prevention", "kn", m.prevention
+            )
 
     if payload.language == "kn":
         if is_uncertain:

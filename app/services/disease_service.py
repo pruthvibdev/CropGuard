@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageOps
 
 from app.config import get_settings
 from app.schemas.diagnosis import DiagnosisResult
@@ -440,48 +440,57 @@ def predict_disease(image_bytes: bytes, crop: str = "tomato") -> DiagnosisResult
     if crop_lower not in supported:
         raise UnsupportedCropError(crop_lower, supported)
 
-    if _LOADED_TEMPERATURE is None or _LOADED_THRESHOLD is None:
-        raise CalibrationUnavailableError(
-            f"No calibration artifact available for run '{_LOADED_RUN}'. "
-            "A temperature and abstain threshold recorded by ml/evaluate.py "
-            "are required."
-        )
-
-    temperature = _LOADED_TEMPERATURE
-    threshold = _LOADED_THRESHOLD
+    # Decode once, up front: a file that is not an image is always rejected,
+    # in demo mode as well as with trained weights.
+    try:
+        with Image.open(io.BytesIO(image_bytes)) as img:
+            image = ImageOps.exif_transpose(img).convert("RGB")
+    except Exception as e:
+        raise InvalidImageError(f"Could not decode uploaded image: {e}") from e
 
     # If PyTorch model is loaded, execute live inference
     if _LOADED_MODEL is not None and torch is not None:
+        if _LOADED_TEMPERATURE is None or _LOADED_THRESHOLD is None:
+            raise CalibrationUnavailableError(
+                f"No calibration artifact available for run '{_LOADED_RUN}'. "
+                "A temperature and abstain threshold recorded by ml/evaluate.py "
+                "are required."
+            )
+
+        temperature = _LOADED_TEMPERATURE
+        threshold = _LOADED_THRESHOLD
+
         try:
-            with Image.open(io.BytesIO(image_bytes)) as img:
-                img = img.convert("RGB")
-                transform = T.Compose([
-                    T.Resize(256),
-                    T.CenterCrop(224),
-                    T.ToTensor(),
-                    T.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
-                ])
-                tensor = transform(img).unsqueeze(0)  # Shape: (1, 3, 224, 224)
+            transform = T.Compose([
+                T.Resize(256),
+                T.CenterCrop(224),
+                T.ToTensor(),
+                T.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
+            ])
+            tensor = transform(image).unsqueeze(0)  # Shape: (1, 3, 224, 224)
 
             with torch.no_grad():
                 raw_logits = _LOADED_MODEL(tensor).cpu().numpy()[0]
         except Exception as e:
             logger.error(f"Inference error on uploaded image: {e}")
-            raise InvalidImageError(f"Could not decode or process uploaded image: {e}") from e
+            raise InvalidImageError(f"Could not process uploaded image: {e}") from e
     else:
-        # No trained weights: serve a clearly-labelled scripted result for the
-        # bundled demo images, otherwise fall back to a safe abstain state.
+        # No trained weights. The bundled demo images get their scripted result
+        # (all three are tomato). Anything else has no evidence behind it, so the
+        # honest answer is an abstention — never invented logits.
         demo_case = _match_demo_case(image_bytes)
-        if demo_case and demo_case.get("crop") == crop_lower:
+        if demo_case and crop_lower == "tomato":
             return _demo_result(demo_case)
 
-        # Deterministic crop-specific scores for arbitrary uploads.
-        raw_logits = np.zeros(len(classes), dtype=np.float32)
-        # Give a small base score to classes matching this crop
-        crop_prefix = crop_lower + "__"
-        for i, c in enumerate(classes):
-            if c.startswith(crop_prefix):
-                raw_logits[i] = 4.0 if "healthy" in c else 2.0
+        return DiagnosisResult(
+            disease_name=None,
+            pest_name=None,
+            confidence=0.0,
+            is_healthy=False,
+            is_uncertain=True,
+            top_3=[],
+            demo_mode=True,
+        )
 
     # 1. Mask logits to chosen crop
     masked_logits = mask_logits_for_crop(raw_logits, crop_lower, classes)

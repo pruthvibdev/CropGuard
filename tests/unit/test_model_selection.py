@@ -86,11 +86,22 @@ def test_unsupported_crop_raises_explicit_error(monkeypatch):
 
 @pytest.mark.unit
 def test_missing_calibration_is_an_error_not_a_guess(monkeypatch):
+    import io
+
+    from PIL import Image
+
+    pytest.importorskip("torch")
     monkeypatch.setattr(ds, "load_model_and_calibration", lambda: None)
     monkeypatch.setattr(ds, "_LOADED_CLASSES", ["tomato__healthy"])
+    # A loaded model requires calibration; without it the request must fail
+    # rather than invent a threshold.
+    monkeypatch.setattr(ds, "_LOADED_MODEL", object())
     monkeypatch.setattr(ds, "_LOADED_TEMPERATURE", None)
     monkeypatch.setattr(ds, "_LOADED_THRESHOLD", None)
     monkeypatch.setattr(ds, "_LOADED_RUN", "exp1")
 
+    buf = io.BytesIO()
+    Image.new("RGB", (8, 8), (10, 90, 10)).save(buf, format="PNG")
+
     with pytest.raises(ds.CalibrationUnavailableError):
-        ds.predict_disease(b"fake", crop="tomato")
+        ds.predict_disease(buf.getvalue(), crop="tomato")

@@ -657,10 +657,17 @@ if "Farmer" in nav_choice or "ರೈತ" in nav_choice:
             conf = diag.get("confidence", 0.0)
 
             if diag.get("demo_mode"):
-                st.caption(
-                    "🧪 **Demo mode / ಡೆಮೊ ಮೋಡ್**: trained model weights are not loaded, so this result "
-                    "is scripted for the bundled demo images. Add `models/best_model.pth` for real inference."
-                )
+                if diag.get("top_3"):
+                    st.caption(
+                        "🧪 **Demo mode / ಡೆಮೊ ಮೋಡ್**: trained model weights are not loaded, so this "
+                        "result is scripted for the bundled demo image. Add `models/best_model.pth` for real inference."
+                    )
+                else:
+                    st.caption(
+                        "🧪 **Demo mode / ಡೆಮೊ ಮೋಡ್**: trained model weights are not loaded and this upload "
+                        "is not one of the bundled demo images, so CropGuard abstains instead of guessing. "
+                        "Add `models/best_model.pth` for real inference."
+                    )
 
             # 1. Prediction Banner & Abstention State
             speech_text = ""

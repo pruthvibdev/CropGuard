@@ -40,9 +40,9 @@
     "name": "Bacterial Spot (Xanthomonas campestris)",
     "crop": "pepper",
     "symptoms": "Small, water-soaked, blister-like spots on leaves that turn brown with yellow halos.",
-    "treatment": "Spray Copper Oxychloride 50 WP @ 2.5 g/L + Streptocycline @ 0.1 g/L.",
-    "prevention": "Seed treatment with hot water (50°C for 25 min) or Streptocycline solution; avoid working in wet fields.",
-    "source": "UAS Dharwad Vegetable Pest & Disease Guide"
+    "treatment": "Spray Copper Oxychloride 50 WP @ 2.5 g/L.",
+    "prevention": "Seed treatment with hot water (50°C for 25 min); avoid working in wet fields.",
+    "source": "TODO_VERIFY"
   },
   {
     "id": "blast",
