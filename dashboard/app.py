@@ -666,96 +666,112 @@ if "Farmer" in nav_choice or "ರೈತ" in nav_choice:
         result = st.session_state.get("last_result")
 
         if result:
-            diag = result.get("diagnosis", {})
-            is_uncertain = diag.get("is_uncertain", False)
-            is_healthy = diag.get("is_healthy", False)
-            disease_name = diag.get("disease_name") or "Healthy"
-            conf = diag.get("confidence", 0.0)
-
-            if diag.get("demo_mode"):
-                if diag.get("top_3"):
-                    st.caption(
-                        "🧪 **Demo mode / ಡೆಮೊ ಮೋಡ್**: trained model weights are not loaded, so this "
-                        "result is scripted for the bundled demo image. Add `models/best_model.pth` for real inference."
-                    )
-                else:
-                    st.caption(
-                        "🧪 **Demo mode / ಡೆಮೊ ಮೋಡ್**: trained model weights are not loaded and this upload "
-                        "is not one of the bundled demo images, so CropGuard abstains instead of guessing. "
-                        "Add `models/best_model.pth` for real inference."
-                    )
-
-            # 1. Prediction Banner & Abstention State
-            speech_text = ""
-            if is_uncertain:
-                st.warning("⚠️ **EXPLICIT NOT SURE (ಕಡಿಮೆ ವಿಶ್ವಾಸಾರ್ಹತೆ)**" if is_kannada else "⚠️ **EXPLICIT NOT SURE (Low Confidence)**")
-                adv = result.get("advice", "Please consult your local Raitha Samparka Kendra.")
-                
-                if is_kannada:
-                    st.error(
-                        f"ಮಾದರಿಯ ವಿಶ್ವಾಸಾರ್ಹತೆ ಕಡಿಮೆಯಾಗಿದೆ ({conf*100:.1f}%).\n"
-                        "ತಪ್ಪು ರಾಸಾಯನಿಕ ಬಳಕೆಯನ್ನು ತಡೆಗಟ್ಟಲು ನಾವು ಊಹಿಸದೆ ಮುಂದೂಡುತ್ತಿದ್ದೇವೆ.\n\n"
-                        f"👉 **ಶಿಫಾರಸು**: {adv}"
-                    )
-                    speech_text = f"ಮಾದರಿಯ ವಿಶ್ವಾಸಾರ್ಹತೆ ಕಡಿಮೆಯಾಗಿದೆ. {adv}"
-                else:
-                    st.error(
-                        f"Model Confidence is low ({conf*100:.1f}%). We abstain from guessing to prevent wrong chemical application.\n\n"
-                        f"👉 **Recommendation**: {adv}"
-                    )
-                    speech_text = f"Model confidence is low. {adv}"
-
-            elif is_healthy:
-                healthy_msg = "ಬೆಳೆ ಆರೋಗ್ಯಕರವಾಗಿದೆ" if is_kannada else "Crop is Healthy"
-                st.success(f"🌱 **{healthy_msg}** ({'ವಿಶ್ವಾಸಾರ್ಹತೆ' if is_kannada else 'Confidence'}: {conf*100:.1f}%)")
-                speech_text = "ಬೆಳೆ ಆರೋಗ್ಯಕರವಾಗಿದೆ. ಯಾವುದೇ ರೋಗ ಕಂಡುಬಂದಿಲ್ಲ." if is_kannada else "The crop is healthy. No disease detected."
+            validation_status = result.get("validation_status", "valid_leaf")
+            if validation_status == "invalid_image":
+                msg = (
+                    "❌ **ಅಮಾನ್ಯ ಚಿತ್ರ!** ದಯವಿಟ್ಟು ಟೊಮ್ಯಾಟೊ, ಆಲೂಗಡ್ಡೆ ಅಥವಾ ಮೆಣಸಿನಕಾಯಿ ಎಲೆಯ ಮಾನ್ಯವಾದ ಚಿತ್ರವನ್ನು ಅಪ್‌ಲೋಡ್ ಮಾಡಿ."
+                    if is_kannada
+                    else "❌ **Invalid Image!** Please upload a valid image of a Tomato, Potato, or Pepper leaf."
+                )
+                st.error(msg)
+            elif validation_status == "uncertain_image":
+                msg = (
+                    "⚠️ **ಚಿತ್ರವನ್ನು ಪರಿಶೀಲಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ.** ದಯವಿಟ್ಟು ಸ್ಪಷ್ಟವಾದ ಎಲೆಯ ಚಿತ್ರವನ್ನು ಅಪ್‌ಲೋಡ್ ಮಾಡಿ."
+                    if is_kannada
+                    else "⚠️ **Unable to verify the image.** Please upload a clear leaf image."
+                )
+                st.warning(msg)
             else:
-                d_display = DISEASE_NAMES_KN.get(disease_name.lower(), disease_name.replace('_', ' ').title()) if is_kannada else disease_name.replace('_', ' ').title()
-                st.error(f"🚨 **{'ಪತ್ತೆಯಾದ ರೋಗ' if is_kannada else 'Detected'}: {d_display}** ({'ವಿಶ್ವಾಸಾರ್ಹತೆ' if is_kannada else 'Confidence'}: {conf*100:.1f}%)")
-                adv = result.get("advice", "")
-                if is_kannada:
-                    speech_text = f"ಪತ್ತೆಯಾದ ರೋಗ: {d_display}. ವಿಶ್ವಾಸಾರ್ಹತೆ {conf*100:.0f} ಪ್ರತಿಶತ. {adv}"
+                diag = result.get("diagnosis") or {}
+                is_uncertain = diag.get("is_uncertain", False)
+                is_healthy = diag.get("is_healthy", False)
+                disease_name = diag.get("disease_name") or "Healthy"
+                conf = diag.get("confidence", 0.0)
+
+                if diag.get("demo_mode"):
+                    if diag.get("top_3"):
+                        st.caption(
+                            "🧪 **Demo mode / ಡೆಮೊ ಮೋಡ್**: trained model weights are not loaded, so this "
+                            "result is scripted for the bundled demo image. Add `models/best_model.pth` for real inference."
+                        )
+                    else:
+                        st.caption(
+                            "🧪 **Demo mode / ಡೆಮೊ ಮೋಡ್**: trained model weights are not loaded and this upload "
+                            "is not one of the bundled demo images, so CropGuard abstains instead of guessing. "
+                            "Add `models/best_model.pth` for real inference."
+                        )
+
+                # 1. Prediction Banner & Abstention State
+                speech_text = ""
+                if is_uncertain:
+                    st.warning("⚠️ **EXPLICIT NOT SURE (ಕಡಿಮೆ ವಿಶ್ವಾಸಾರ್ಹತೆ)**" if is_kannada else "⚠️ **EXPLICIT NOT SURE (Low Confidence)**")
+                    adv = result.get("advice", "Please consult your local Raitha Samparka Kendra.")
+                    
+                    if is_kannada:
+                        st.error(
+                            f"ಮಾದರಿಯ ವಿಶ್ವಾಸಾರ್ಹತೆ ಕಡಿಮೆಯಾಗಿದೆ ({conf*100:.1f}%).\n"
+                            "ತಪ್ಪು ರಾಸಾಯನಿಕ ಬಳಕೆಯನ್ನು ತಡೆಗಟ್ಟಲು ನಾವು ಊಹಿಸದೆ ಮುಂದೂಡುತ್ತಿದ್ದೇವೆ.\n\n"
+                            f"👉 **ಶಿಫಾರಸು**: {adv}"
+                        )
+                        speech_text = f"ಮಾದರಿಯ ವಿಶ್ವಾಸಾರ್ಹತೆ ಕಡಿಮೆಯಾಗಿದೆ. {adv}"
+                    else:
+                        st.error(
+                            f"Model Confidence is low ({conf*100:.1f}%). We abstain from guessing to prevent wrong chemical application.\n\n"
+                            f"👉 **Recommendation**: {adv}"
+                        )
+                        speech_text = f"Model confidence is low. {adv}"
+
+                elif is_healthy:
+                    healthy_msg = "ಬೆಳೆ ಆರೋಗ್ಯಕರವಾಗಿದೆ" if is_kannada else "Crop is Healthy"
+                    st.success(f"🌱 **{healthy_msg}** ({'ವಿಶ್ವಾಸಾರ್ಹತೆ' if is_kannada else 'Confidence'}: {conf*100:.1f}%)")
+                    speech_text = "ಬೆಳೆ ಆರೋಗ್ಯಕರವಾಗಿದೆ. ಯಾವುದೇ ರೋಗ ಕಂಡುಬಂದಿಲ್ಲ." if is_kannada else "The crop is healthy. No disease detected."
                 else:
-                    speech_text = f"Detected disease: {d_display}. Confidence {conf*100:.0f} percent. {adv}"
+                    d_display = DISEASE_NAMES_KN.get(disease_name.lower(), disease_name.replace('_', ' ').title()) if is_kannada else disease_name.replace('_', ' ').title()
+                    st.error(f"🚨 **{'ಪತ್ತೆಯಾದ ರೋಗ' if is_kannada else 'Detected'}: {d_display}** ({'ವಿಶ್ವಾಸಾರ್ಹತೆ' if is_kannada else 'Confidence'}: {conf*100:.1f}%)")
+                    adv = result.get("advice", "")
+                    if is_kannada:
+                        speech_text = f"ಪತ್ತೆಯಾದ ರೋಗ: {d_display}. ವಿಶ್ವಾಸಾರ್ಹತೆ {conf*100:.0f} ಪ್ರತಿಶತ. {adv}"
+                    else:
+                        speech_text = f"Detected disease: {d_display}. Confidence {conf*100:.0f} percent. {adv}"
 
-            # Voice Speaker Button
-            if speech_text:
-                render_audio_speaker(speech_text, lang=lang_code)
+                # Voice Speaker Button
+                if speech_text:
+                    render_audio_speaker(speech_text, lang=lang_code)
 
-            # 2. Top-3 Probabilities
-            top_3 = diag.get("top_3", [])
-            if top_3:
-                with st.expander("📊 " + t("top3_title", lang_code)):
-                    for t_item in top_3:
-                        cond_name = t_item['condition']
-                        c_display = DISEASE_NAMES_KN.get(cond_name.lower(), cond_name.replace('_', ' ').title()) if is_kannada else cond_name.replace('_', ' ').title()
-                        st.progress(min(1.0, t_item["confidence"]), text=f"{c_display}: {t_item['confidence']*100:.1f}%")
+                # 2. Top-3 Probabilities
+                top_3 = diag.get("top_3", [])
+                if top_3:
+                    with st.expander("📊 " + t("top3_title", lang_code)):
+                        for t_item in top_3:
+                            cond_name = t_item['condition']
+                            c_display = DISEASE_NAMES_KN.get(cond_name.lower(), cond_name.replace('_', ' ').title()) if is_kannada else cond_name.replace('_', ' ').title()
+                            st.progress(min(1.0, t_item["confidence"]), text=f"{c_display}: {t_item['confidence']*100:.1f}%")
 
-            # 3. Weather Risk Level & Reasoning (weather-only; may be absent)
-            risk_score = result.get("risk_score")
-            risk_level = (result.get("risk_level") or "").upper()
-            risk_title = t("weather_risk", lang_code)
-            score_label = "ಅಂಕ" if is_kannada else "Score"
-            conf_label = "ಮಾದರಿ ವಿಶ್ವಾಸಾರ್ಹತೆ" if is_kannada else "Model confidence"
-            if risk_score is not None:
-                risk_lvl_disp = RISK_LEVEL_KN.get(risk_level, risk_level) if is_kannada else risk_level
-                st.markdown(f"**{risk_title}**: `{risk_lvl_disp}` ({score_label}: {risk_score}/100)")
-                if risk_level in ("HIGH", "CRITICAL"):
-                    st.info(t("favorable_weather", lang_code))
-            else:
-                st.markdown(f"**{risk_title}**: not available (weather unavailable)")
-            # Model confidence is not part of the weather score; show it apart.
-            st.caption(f"🎯 {conf_label}: {conf*100:.1f}%")
+                # 3. Weather Risk Level & Reasoning (weather-only; may be absent)
+                risk_score = result.get("risk_score")
+                risk_level = (result.get("risk_level") or "").upper()
+                risk_title = t("weather_risk", lang_code)
+                score_label = "ಅಂಕ" if is_kannada else "Score"
+                conf_label = "ಮಾದರಿ ವಿಶ್ವಾಸಾರ್ಹತೆ" if is_kannada else "Model confidence"
+                if risk_score is not None:
+                    risk_lvl_disp = RISK_LEVEL_KN.get(risk_level, risk_level) if is_kannada else risk_level
+                    st.markdown(f"**{risk_title}**: `{risk_lvl_disp}` ({score_label}: {risk_score}/100)")
+                    if risk_level in ("HIGH", "CRITICAL"):
+                        st.info(t("favorable_weather", lang_code))
+                else:
+                    st.markdown(f"**{risk_title}**: not available (weather unavailable)")
+                # Model confidence is not part of the weather score; show it apart.
+                st.caption(f"🎯 {conf_label}: {conf*100:.1f}%")
 
-            # 4. Treatment & Prevention Advice
-            st.markdown("### 📋 " + t("rec_advice", lang_code))
-            st.write(result.get("advice", t("no_treatment", lang_code)))
+                # 4. Treatment & Prevention Advice
+                st.markdown("### 📋 " + t("rec_advice", lang_code))
+                st.write(result.get("advice", t("no_treatment", lang_code)))
 
-            # 5. Unverified Agronomy Notes
-            unverified_notes = result.get("unverified_notes", [])
-            if unverified_notes:
-                for note in unverified_notes:
-                    st.caption(f"ℹ️ {note}")
+                # 5. Unverified Agronomy Notes
+                unverified_notes = result.get("unverified_notes", [])
+                if unverified_notes:
+                    for note in unverified_notes:
+                        st.caption(f"ℹ️ {note}")
         else:
             st.info(t("empty_prompt", lang_code))
 

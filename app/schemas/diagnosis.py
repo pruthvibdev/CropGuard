@@ -33,7 +33,18 @@ class DiagnosisResult(BaseModel):
 
 class DiagnosisResponse(BaseModel):
     """Full response from POST /diagnose."""
-    diagnosis: DiagnosisResult
+    validation_status: str = Field(
+        default="valid_leaf",
+        description="Leaf validation status: valid_leaf, invalid_image, or uncertain_image",
+    )
+    validation_message: str = Field(
+        default="",
+        description="Validation message when the uploaded image is rejected",
+    )
+    diagnosis: DiagnosisResult | None = Field(
+        default=None,
+        description="ML model prediction (omitted when leaf validation fails)",
+    )
     risk_score: float | None = Field(default=None, description="Weather-only risk score 0-100")
     risk_level: str | None = Field(default=None, description="low, medium, high, critical")
     advice: str = Field(default="", description="Treatment/prevention advice")

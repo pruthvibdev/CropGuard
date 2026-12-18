@@ -19,7 +19,9 @@ from app.services.disease_service import (
     UnsupportedCropError,
     crop_target_met,
     predict_disease,
+    supported_crops,
 )
+from app.services.leaf_validator import validate_leaf_image
 from app.services.weather_service import get_weather
 from risk.scorer import calculate_risk_score, get_risk_level
 
@@ -47,6 +49,31 @@ def diagnose_leaf(
         raise HTTPException(
             status_code=413,
             detail=f"Image is larger than the {MAX_UPLOAD_BYTES // (1024 * 1024)} MB upload limit.",
+        )
+
+    supported = supported_crops()
+    if crop.lower().strip() not in supported:
+        raise HTTPException(
+            status_code=400,
+            detail=str(UnsupportedCropError(crop, supported)),
+        )
+
+    validation = validate_leaf_image(image_bytes)
+    if validation.reason in ("unreadable_image", "empty_bytes"):
+        raise HTTPException(
+            status_code=400,
+            detail="Could not decode uploaded image file.",
+        )
+    if validation.status != "valid_leaf":
+        return DiagnosisResponse(
+            validation_status=validation.status,
+            validation_message=validation.message,
+            diagnosis=None,
+            risk_score=None,
+            risk_level=None,
+            advice="",
+            language=language,
+            unverified_notes=[],
         )
 
     try:
@@ -132,6 +159,8 @@ def diagnose_leaf(
     db.commit()
 
     return DiagnosisResponse(
+        validation_status="valid_leaf",
+        validation_message="",
         diagnosis=diagnosis_result,
         risk_score=risk_score,
         risk_level=risk_lvl,

@@ -6,6 +6,7 @@ The model is monkeypatched out: what is asserted here is the advice gate
 
 import io
 
+import numpy as np
 import pytest
 from PIL import Image
 
@@ -14,8 +15,13 @@ from app.schemas.diagnosis import DiagnosisResult
 
 
 def _leaf_png() -> io.BytesIO:
+    rng = np.random.default_rng(42)
+    arr = np.full((224, 224, 3), [70, 62, 54], dtype=np.int16)
+    yy, xx = np.ogrid[:224, :224]
+    leaf = ((xx - 112) / 70.0) ** 2 + ((yy - 112) / 85.0) ** 2 <= 1.0
+    arr[leaf] = np.array([50, 128, 42]) + rng.integers(-18, 19, size=(224, 224, 3))[leaf]
     buf = io.BytesIO()
-    Image.new("RGB", (64, 64), (30, 110, 50)).save(buf, format="PNG")
+    Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), mode="RGB").save(buf, format="PNG")
     buf.seek(0)
     return buf
 
