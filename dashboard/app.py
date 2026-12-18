@@ -18,6 +18,7 @@ Features:
    - "Confirm / Correct Diagnosis" interface appending to data/corrections.csv.
 """
 
+import html
 import json
 import sys
 from datetime import datetime
@@ -177,6 +178,28 @@ ECO_CSS = """
 .eco-header h1, .eco-header h2, .eco-header h3, .eco-header p {
     color: #ffffff !important;
 }
+.eco-disclaimer {
+    background: #fff8e1;
+    border: 2px solid #f59e0b;
+    border-left: 6px solid #d97706;
+    border-radius: 10px;
+    padding: 14px 18px;
+    margin: 14px 0;
+    color: #78350f;
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 1.5;
+    box-shadow: 0 3px 10px rgba(217, 119, 6, 0.12);
+}
+.eco-disclaimer p {
+    margin: 0;
+    color: #78350f;
+    font-size: 16px;
+    font-weight: 600;
+}
+.eco-disclaimer p + p {
+    margin-top: 6px;
+}
 div.stButton > button {
     background: linear-gradient(90deg, #2d6a4f, #40916c);
     color: white !important;
@@ -231,6 +254,13 @@ CROPGUARD_LOGO_SVG = """
 </svg>
 """.strip()
 st.markdown(ECO_CSS, unsafe_allow_html=True)
+
+
+def render_disclaimer_banner(*lines: str):
+    """Render a prominent, larger-font highlighted disclaimer banner."""
+    paragraphs = "".join(f"<p>{html.escape(line)}</p>" for line in lines if line)
+    if paragraphs:
+        st.markdown(f'<div class="eco-disclaimer">{paragraphs}</div>', unsafe_allow_html=True)
 
 
 def render_audio_speaker(text_to_speak: str, lang: str = "kn"):
@@ -507,7 +537,7 @@ if st.session_state["auth_role"] is None:
                     st.error(f"Cannot reach the backend to verify the PIN: {e}")
 
     st.markdown("---")
-    st.caption("🌿 CropGuard Prototype • Eco-friendly Agriculture for Karnataka • Not a substitute for an agricultural officer.")
+    render_disclaimer_banner("🛡️ CropGuard Prototype • Eco-friendly Agriculture for Karnataka • Not a substitute for an agricultural officer.")
     st.stop()
 
 # Authenticated navigation (top tabs)
@@ -776,9 +806,10 @@ if "Farmer" in nav_choice or "ರೈತ" in nav_choice:
             st.info(t("empty_prompt", lang_code))
 
     st.markdown("---")
-    st.caption("🛡️ **Disclaimer:** " + t("field_disclaimer", "en"))
+    disclaimer_lines = ["🛡️ Disclaimer: " + t("field_disclaimer", "en")]
     if is_kannada:
-        st.caption("🛡️ **ಎಚ್ಚರಿಕೆ:** " + t("field_disclaimer", "kn"))
+        disclaimer_lines.append("🛡️ ಎಚ್ಚರಿಕೆ: " + t("field_disclaimer", "kn"))
+    render_disclaimer_banner(*disclaimer_lines)
 
     if model_info:
         threshold = model_info.get("threshold")
@@ -933,12 +964,13 @@ elif "Symptom" in nav_choice or "ಸಹಾಯಕ" in nav_choice:
                     st.write(f"**{t('prevention_practices', lang_code)}** {top_m['prevention']}")
                     st.caption(f"📚 **{t('source_label', lang_code)}** {top_m['source']}")
 
-            st.caption(f"🛡️ {s_res.get('disclaimer', '')}")
+            if s_res.get("disclaimer"):
+                render_disclaimer_banner(f"🛡️ {s_res.get('disclaimer', '')}")
         else:
             st.info(t("symptom_empty_hint", lang_code))
 
     st.markdown("---")
-    st.caption("🛡️ " + t("disclaimer", lang_code))
+    render_disclaimer_banner(t("disclaimer", lang_code))
 
 # ==============================================================================
 # OFFICER PAGE
@@ -1098,4 +1130,4 @@ elif "Officer" in nav_choice or "ಅಧಿಕಾರಿ" in nav_choice:
         st.info(t("no_cases_yet", lang_code))
 
     st.markdown("---")
-    st.caption("🛡️ " + t("disclaimer", lang_code))
+    render_disclaimer_banner(t("disclaimer", lang_code))
